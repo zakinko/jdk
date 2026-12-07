@@ -128,11 +128,15 @@ public class Platform {
     }
 
     public static boolean isBSD() {
-        return osName.toLowerCase(ROOT).endsWith("bsd");
+        return osName.toLowerCase(ROOT).endsWith("bsd") || isDragonFly();
     }
 
     public static boolean isOpenBSD() {
         return osName.toLowerCase(ROOT).equals("openbsd");
+    }
+
+    public static boolean isDragonFly() {
+        return osName.toLowerCase(ROOT).equals("dragonfly");
     }
 
     private static boolean isOs(String osname) {
