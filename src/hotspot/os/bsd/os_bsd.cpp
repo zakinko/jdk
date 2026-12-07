@@ -122,6 +122,14 @@
   #include <machine/vmparam.h>
 #endif
 
+#ifdef __DragonFly__
+  #include <pthread_np.h>
+  // Link_map lives in <link_elf.h>, which <link.h> pulls in.
+  #include <link.h>
+  // struct kinfo_proc
+  #include <sys/kinfo.h>
+#endif
+
 #ifdef __APPLE__
   #include <libproc.h>
   #include <mach/mach.h>
@@ -151,6 +159,13 @@
 #define KI_RSS         ki_rssize
 #define KI_UID         ki_uid
 #define KI_PID         ki_pid
+#elif defined(__DragonFly__)
+// The same shape as FreeBSD's, with a kp_ prefix.
+#define KERN_PROC_MIB  KERN_PROC
+#define KINFO_PROC_T   kinfo_proc
+#define KI_RSS         kp_vm_rssize
+#define KI_UID         kp_uid
+#define KI_PID         kp_pid
 #elif defined(__NetBSD__)
 #define KERN_PROC_MIB  KERN_PROC2
 #define KINFO_PROC_T   kinfo_proc2
@@ -359,7 +374,7 @@ physical_memory_size_type os::Machine::physical_memory() {
 
 static int bsd_get_procinfo(pid_t pid, struct KINFO_PROC_T *kp, size_t *bufSize) {
   int mib[] = {CTL_KERN, KERN_PROC_MIB, KERN_PROC_PID, pid,
-# if !defined(__FreeBSD__) && !defined(__APPLE__)
+# if !defined(__FreeBSD__) && !defined(__DragonFly__) && !defined(__APPLE__)
                static_cast<int>(*bufSize), 1
 # endif
   };
@@ -1038,6 +1053,8 @@ pid_t os::Bsd::gettid() {
   return getthrid();
 #elif defined(__NetBSD__)
   return (pid_t) _lwp_self();
+#elif defined(__DragonFly__)
+  return (pid_t) lwp_gettid();
 #else
 #error "unsupported OS"
 #endif
