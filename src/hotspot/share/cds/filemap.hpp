@@ -34,6 +34,7 @@
 #include "include/cds.h"
 #include "logging/logLevel.hpp"
 #include "memory/allocation.hpp"
+#include "metaprogramming/enableIf.hpp"
 #include "oops/array.hpp"
 #include "oops/compressedOops.hpp"
 #include "runtime/globals.hpp"
@@ -131,8 +132,13 @@ private:
 #undef DECLARE_AOT_MUST_MATCH_FLAG
 
   inline static void do_print(outputStream* st, bool v);
-  LP64_ONLY(inline static void do_print(outputStream* st, uint v);)
-  LP64_ONLY(inline static void do_print(outputStream* st, int v);)
+  // uint and int are uintx and intx on 32-bit Linux, and the overloads
+  // below take them there, but not on NetBSD/arm, where uintx and intx are
+  // long.  Offer these wherever the types are distinct.
+  template <typename T, ENABLE_IF(std::is_same<T, uint>::value && !std::is_same<uint, uintx>::value)>
+  inline static void do_print(outputStream* st, T v);
+  template <typename T, ENABLE_IF(std::is_same<T, int>::value && !std::is_same<int, intx>::value)>
+  inline static void do_print(outputStream* st, T v);
   inline static void do_print(outputStream* st, intx v);
   inline static void do_print(outputStream* st, uintx v);
   inline static void do_print(outputStream* st, double v);

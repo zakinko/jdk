@@ -52,6 +52,7 @@
 #include "logging/logStream.hpp"
 #include "memory/memoryReserver.hpp"
 #include "memory/universe.hpp"
+#include "metaprogramming/enableIf.hpp"
 #include "oops/flatArrayKlass.hpp"
 #include "oops/klass.inline.hpp"
 #include "oops/method.inline.hpp"
@@ -889,15 +890,18 @@ inline void log_config_mismatch(uint saved, uint current, const char* name) {
   load_failure_log().print_cr(AOTCODECACHE_DISABLED_MSG "%u vs current %u", name, saved, current);
 }
 
-#ifdef _LP64
-inline void log_config_mismatch(intx saved, intx current, const char* name) {
+// intx and uintx are int and uint on 32-bit Linux, where these would
+// collide with the overloads above, but long on NetBSD/arm, where without
+// them a call with an intx is ambiguous.  Offer them where they differ.
+template <typename T, ENABLE_IF(std::is_same<T, intx>::value && !std::is_same<intx, int>::value)>
+inline void log_config_mismatch(T saved, T current, const char* name) {
   load_failure_log().print_cr(AOTCODECACHE_DISABLED_MSG "%zd vs current %zd", name, saved, current);
 }
 
-inline void log_config_mismatch(uintx saved, uintx current, const char* name) {
+template <typename T, ENABLE_IF(std::is_same<T, uintx>::value && !std::is_same<uintx, uint>::value)>
+inline void log_config_mismatch(T saved, T current, const char* name) {
   load_failure_log().print_cr(AOTCODECACHE_DISABLED_MSG "%zu vs current %zu", name, saved, current);
 }
-#endif
 
 template <typename T>
 bool check_config(T saved, T current, const char* name) {
