@@ -88,7 +88,8 @@ public class SigTestDriver {
         String failureMessage = null;
         boolean passed = true;
 
-        String[] functions = Platform.getOsName().equals("OpenBSD") ? new String[] {"sigaction"} :
+        // OpenBSD dropped the obsolete sigset(3) and DragonFly never had it.
+        String[] functions = Platform.isOpenBSD() || Platform.isDragonFly() ? new String[] {"sigaction"} :
                 new String[] {"sigset", "sigaction"};
 
         for (String mode : functions) {

@@ -114,7 +114,8 @@ public class DestroyTest {
             if (osName.startsWith("Linux")
                     || osName.startsWith("Mac OS")
                     || osName.equals("AIX")
-                    || osName.endsWith("BSD")) {
+                    || osName.endsWith("BSD")
+                    || osName.equals("DragonFly")) {
                 return new UnixTest(tempFile);
             }
         }
