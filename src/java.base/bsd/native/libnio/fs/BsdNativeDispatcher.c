@@ -34,6 +34,10 @@
 #include <sys/types.h>
 #include <sys/extattr.h>
 #endif
+// DragonFly's <sys/extattr.h> declares extattr_{get,set,delete,list}_fd,
+// but its libc defines only the _file calls among them, so naming any of
+// these compiles and links and then fails when libnio is loaded.  It is
+// left out with OpenBSD, which has no extended attributes at all.
 #ifdef ST_RDONLY
 #define statfs statvfs
 #define getfsstat getvfsstat
@@ -217,7 +221,7 @@ Java_sun_nio_fs_UnixNativeDispatcher_fgetxattr0(JNIEnv* env, jclass clazz,
     jint fd, jlong nameAddress, jlong valueAddress, jint valueLen)
 {
     ssize_t res = -1;
-#ifndef __OpenBSD__
+#if !defined(__OpenBSD__) && !defined(__DragonFly__)
     const char* name = jlong_to_ptr(nameAddress);
     void* value = jlong_to_ptr(valueAddress);
 
@@ -238,7 +242,7 @@ JNIEXPORT void JNICALL
 Java_sun_nio_fs_UnixNativeDispatcher_fsetxattr0(JNIEnv* env, jclass clazz,
     jint fd, jlong nameAddress, jlong valueAddress, jint valueLen)
 {
-#ifndef __OpenBSD__
+#if !defined(__OpenBSD__) && !defined(__DragonFly__)
     int res = -1;
     const char* name = jlong_to_ptr(nameAddress);
     void* value = jlong_to_ptr(valueAddress);
@@ -258,7 +262,7 @@ JNIEXPORT void JNICALL
 Java_sun_nio_fs_UnixNativeDispatcher_fremovexattr0(JNIEnv* env, jclass clazz,
     jint fd, jlong nameAddress)
 {
-#ifndef __OpenBSD__
+#if !defined(__OpenBSD__) && !defined(__DragonFly__)
     int res = -1;
     const char* name = jlong_to_ptr(nameAddress);
 
@@ -278,7 +282,7 @@ Java_sun_nio_fs_UnixNativeDispatcher_flistxattr(JNIEnv* env, jclass clazz,
     jint fd, jlong listAddress, jint size)
 {
     ssize_t res = -1;
-#ifndef __OpenBSD__
+#if !defined(__OpenBSD__) && !defined(__DragonFly__)
     char* list = jlong_to_ptr(listAddress);
 
     // The UnixNativeDispatcher class expects a buffer of zero-terminated names
@@ -330,9 +334,9 @@ Java_sun_nio_fs_UnixNativeDispatcher_flistxattr(JNIEnv* env, jclass clazz,
         free(bsd_list);
     }
 
-#else // !__OpenBSD__
+#else // !__OpenBSD__ && !__DragonFly__
     throwUnixException(env, ENOTSUP);
-#endif // !__OpenBSD__
+#endif // !__OpenBSD__ && !__DragonFly__
 
     return (jint)res;
 }
