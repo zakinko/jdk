@@ -487,6 +487,10 @@ int CPUPerformanceInterface::CPUPerformance::cpu_loads_process(double* pjvmUserL
 #endif
 
 int CPUPerformanceInterface::CPUPerformance::context_switch_rate(double* rate) {
+#ifdef __DragonFly__
+  // No counter of DragonFly's has been checked to stand for this.
+  return FUNCTIONALITY_NOT_IMPLEMENTED;
+#else
 #ifdef __APPLE__
   mach_port_t task = mach_task_self();
   mach_msg_type_number_t task_info_count = TASK_INFO_MAX;
@@ -543,6 +547,7 @@ int CPUPerformanceInterface::CPUPerformance::context_switch_rate(double* rate) {
   _total_csr_nanos = total_csr_nanos;
 
   return result;
+#endif // __DragonFly__
 }
 
 CPUPerformanceInterface::CPUPerformanceInterface() {
