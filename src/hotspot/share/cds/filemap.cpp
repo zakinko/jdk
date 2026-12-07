@@ -91,15 +91,15 @@ inline void AOTMustMatchFlags::do_print(outputStream* st, bool v) {
   st->print("%s", v ? "true" : "false");
 }
 
-#ifdef _LP64
-inline void AOTMustMatchFlags::do_print(outputStream* st, uint v) {
+template <typename T, ENABLE_IF_SDEFN(std::is_same<T, uint>::value && !std::is_same<uint, uintx>::value)>
+inline void AOTMustMatchFlags::do_print(outputStream* st, T v) {
   st->print("%u", v);
 }
 
-inline void AOTMustMatchFlags::do_print(outputStream* st, int v) {
+template <typename T, ENABLE_IF_SDEFN(std::is_same<T, int>::value && !std::is_same<int, intx>::value)>
+inline void AOTMustMatchFlags::do_print(outputStream* st, T v) {
   st->print("%d", v);
 }
-#endif
 
 inline void AOTMustMatchFlags::do_print(outputStream* st, intx v) {
   st->print("%zd", v);
