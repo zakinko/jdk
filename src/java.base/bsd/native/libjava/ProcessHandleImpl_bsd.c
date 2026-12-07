@@ -45,6 +45,10 @@
 #include <sys/param.h> // For MAXPATHLEN
 #include <sys/user.h>  // For kinfo_proc
 #endif
+#ifdef __DragonFly__
+#include <sys/param.h> // For MAXPATHLEN
+#include <sys/kinfo.h> // For kinfo_proc
+#endif
 
 /* TODO: Refactor. */
 #if defined(__OpenBSD__)
@@ -62,6 +66,14 @@
 #define KI_UID         ki_uid
 #define KI_START_SEC   ki_start.tv_sec
 #define KI_START_USEC  ki_start.tv_usec
+#elif defined(__DragonFly__)
+// The same shape as FreeBSD's, with a kp_ prefix.
+#define KINFO_PROC_T   kinfo_proc
+#define KI_PID         kp_pid
+#define KI_PPID        kp_ppid
+#define KI_UID         kp_uid
+#define KI_START_SEC   kp_start.tv_sec
+#define KI_START_USEC  kp_start.tv_usec
 #elif defined(__NetBSD__)
 #define KERN_PROC_MIB  KERN_PROC2
 #define KINFO_PROC_T   kinfo_proc2
@@ -131,9 +143,14 @@ jint os_getChildren(JNIEnv *env, jlong jpid, jlongArray jarray,
     }
 
     // Get buffer size needed to read all processes
-#ifndef __FreeBSD__
+#if !defined(__FreeBSD__) && !defined(__DragonFly__)
     u_int namelen = 6;
     int mib[6] = {CTL_KERN, KERN_PROC_MIB, KERN_PROC_ALL, 0, sizeof(struct KINFO_PROC_T), 0};
+#elif defined(__DragonFly__)
+    // DragonFly has no KERN_PROC_PROC; KERN_PROC_ALL lists one entry per
+    // process unless KERN_PROC_FLAG_LWP asks for the threads as well.
+    u_int namelen = 3;
+    int mib[3] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL};
 #else
     u_int namelen = 3;
     int mib[3] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC};
@@ -151,7 +168,7 @@ jint os_getChildren(JNIEnv *env, jlong jpid, jlongArray jarray,
         return -1;
     }
 
-#ifndef __FreeBSD__
+#if !defined(__FreeBSD__) && !defined(__DragonFly__)
     mib[5] = bufSize / sizeof(struct KINFO_PROC_T);
 #endif
 
@@ -236,7 +253,7 @@ pid_t os_getParentPidAndTimings(JNIEnv *env, pid_t jpid,
     size_t bufSize = sizeof kp;
 
     // Read the process info for the specific pid
-#ifndef __FreeBSD__
+#if !defined(__FreeBSD__) && !defined(__DragonFly__)
     u_int namelen = 6;
     int mib[6] = {CTL_KERN, KERN_PROC_MIB, KERN_PROC_PID, pid, bufSize, 1};
 #else
@@ -272,7 +289,17 @@ pid_t os_getParentPidAndTimings(JNIEnv *env, pid_t jpid,
         ppid = kp.KI_PPID;
     }
 
-#ifndef __FreeBSD__
+#if defined(__DragonFly__)
+    // DragonFly sums its threads' CPU time into the same record, so unlike
+    // FreeBSD below it can answer for a process other than this one.  The
+    // sum is in kp_lwp's user, system and interrupt ticks, which are
+    // microseconds, and is what ps(1) prints as the time; kp_ru is the
+    // process's p_ru, which a running process's threads have not yet been
+    // folded into, and reads zero for one.
+    jlong microsecs = (jlong)kp.kp_lwp.kl_uticks + (jlong)kp.kp_lwp.kl_sticks +
+        (jlong)kp.kp_lwp.kl_iticks;
+    *totalTime = microsecs * 1000;
+#elif !defined(__FreeBSD__)
     jlong microsecs = kp.p_uutime_sec * 1000 * 1000 + kp.p_uutime_usec +
         kp.p_ustime_sec * 1000 * 1000 + kp.p_ustime_usec;
     *totalTime = microsecs * 1000;
@@ -300,7 +327,7 @@ static uid_t getUID(pid_t pid) {
     size_t bufSize = sizeof kp;
 
     // Read the process info for the specific pid
-#ifndef __FreeBSD__
+#if !defined(__FreeBSD__) && !defined(__DragonFly__)
     u_int namelen = 6;
     int mib[6] = {CTL_KERN, KERN_PROC_MIB, KERN_PROC_PID, pid, bufSize, 1};
 #else
