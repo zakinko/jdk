@@ -2165,6 +2165,16 @@ static char* anon_mmap(char* requested_addr, size_t bytes, bool exec) {
     flags |= MAP_FIXED | MAP_EXCL;
   }
 #endif
+#if defined(__DragonFly__)
+  // DragonFly has no MAP_EXCL, and takes the address as a hint only where
+  // nothing is in the way: asked for a page inside a hole between two
+  // mappings, it answers with the first free address above them, so a
+  // reservation inside a hole never succeeds.  MAP_TRYFIXED places the
+  // mapping at the address if it is free and fails if it is not.
+  if (requested_addr != nullptr) {
+    flags |= MAP_TRYFIXED;
+  }
+#endif
 
   // Map reserved/uncommitted pages PROT_NONE so we fail early if we
   // touch an uncommitted page. Otherwise, the read/write might
