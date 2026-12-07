@@ -92,9 +92,10 @@ class BsdFileStore
     public boolean supportsFileAttributeView(Class<? extends FileAttributeView> type) {
         // support UserDefinedAttributeView if extended attributes enabled
         if (type == UserDefinedFileAttributeView.class) {
-            // OpenBSD doesn't support extended attributes
+            // OpenBSD doesn't support extended attributes, and the
+            // native side leaves them out on DragonFly as well
             String osName = System.getProperty("os.name");
-            if ("OpenBSD".equals(osName)) {
+            if ("OpenBSD".equals(osName) || "DragonFly".equals(osName)) {
                 return false;
             }
 
