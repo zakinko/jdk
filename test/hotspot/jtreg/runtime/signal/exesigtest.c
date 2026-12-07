@@ -144,7 +144,7 @@ boolean isSupportedSigScenario ()
 
 boolean isSupportedSigMode ()
 {
-#ifdef __OpenBSD__
+#if defined(__OpenBSD__) || defined(__DragonFly__)
     if ( !strcmp(mode, "sigaction") )
 #else
     if ( (!strcmp(mode, "sigset")) || (!strcmp(mode, "sigaction")) )
@@ -244,7 +244,7 @@ void setSignalHandler()
            exit(TEST_FAILED);
         }
     } // end - dealing with sigaction
-#ifndef __OpenBSD__
+#if !defined(__OpenBSD__) && !defined(__DragonFly__)
     else if (!strcmp(mode, "sigset"))
     {
 #ifdef __GNUC__
@@ -302,7 +302,7 @@ void invokeSignal()
 // Usage function
 void printUsage()
 {
-#ifdef __OpenBSD__
+#if defined(__OpenBSD__) || defined(__DragonFly__)
     printf("Usage: sigtest -sig {signal_name} -mode {signal | sigaction } -scenario {nojvm | postpre | postpost | prepre | prepost}> [-vmopt jvm_option] \n");
 #else
     printf("Usage: sigtest -sig {signal_name} -mode {signal | sigset | sigaction } -scenario {nojvm | postpre | postpost | prepre | prepost}> [-vmopt jvm_option] \n");
