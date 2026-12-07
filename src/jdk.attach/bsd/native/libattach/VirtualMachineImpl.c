@@ -34,6 +34,9 @@
 #ifndef __NetBSD__
 #include <sys/user.h>
 #endif
+#ifdef __DragonFly__
+#include <sys/kinfo.h>
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -55,6 +58,12 @@
 #define KINFO_PROC_T   kinfo_proc
 #define KI_SIGIGNORE   ki_sigignore
 #define KI_SIGCATCH    ki_sigcatch
+#elif defined(__DragonFly__)
+// The same shape as FreeBSD's, with a kp_ prefix.
+#define KERN_PROC_MIB  KERN_PROC
+#define KINFO_PROC_T   kinfo_proc
+#define KI_SIGIGNORE   kp_sigignore
+#define KI_SIGCATCH    kp_sigcatch
 #elif defined(__NetBSD__)
 #define KERN_PROC_MIB  KERN_PROC2
 #define KINFO_PROC_T   kinfo_proc2
@@ -147,7 +156,7 @@ JNIEXPORT jboolean JNICALL Java_sun_tools_attach_VirtualMachineImpl_checkCatches
 {
     struct KINFO_PROC_T kiproc;
     size_t            kipsz = sizeof(struct KINFO_PROC_T);
-#ifndef __FreeBSD__
+#if !defined(__FreeBSD__) && !defined(__DragonFly__)
     int mib[] = {CTL_KERN, KERN_PROC_MIB, KERN_PROC_PID, (int)pid, (int)kipsz, 1};
 #else
     int mib[] = { CTL_KERN, KERN_PROC_MIB, KERN_PROC_PID, (int)pid };
