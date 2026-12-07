@@ -51,6 +51,8 @@
 #include <netinet/if_ether.h>
 #elif defined(__NetBSD__)
 #include <net/if_ether.h>
+#elif defined(__DragonFly__)
+#include <net/ethernet.h>
 #endif /* __FreeBSD __ */
 #include <net/if_dl.h>
 #include <ifaddrs.h>
