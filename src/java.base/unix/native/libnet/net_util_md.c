@@ -110,6 +110,39 @@ jint  IPv6_supported()
          */
         return JNI_FALSE;
     }
+
+#ifdef __DragonFly__
+    /*
+     * The rest of the networking code opens one AF_INET6 socket for
+     * everything and relies on it carrying IPv4 as well, with IPV6_V6ONLY
+     * off.  DragonFly accepts turning IPV6_V6ONLY off and then refuses to
+     * bind an IPv4-mapped address with EADDRNOTAVAIL, so every socket the
+     * VM opens would throw.  Bind ::ffff:127.0.0.1 and see; if that fails,
+     * report no IPv6 stack and run over AF_INET.
+     */
+    {
+        int arg = 0;
+        struct sockaddr_in6 mapped;
+
+        if (setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, (char*)&arg,
+                       sizeof(arg)) < 0) {
+            close(fd);
+            return JNI_FALSE;
+        }
+
+        memset(&mapped, 0, sizeof(mapped));
+        mapped.sin6_family = AF_INET6;
+        /* ::ffff:127.0.0.1, port 0 */
+        mapped.sin6_addr.s6_addr[10] = 0xff;
+        mapped.sin6_addr.s6_addr[11] = 0xff;
+        mapped.sin6_addr.s6_addr[12] = 127;
+        mapped.sin6_addr.s6_addr[15] = 1;
+        if (bind(fd, (struct sockaddr*)&mapped, sizeof(mapped)) < 0) {
+            close(fd);
+            return JNI_FALSE;
+        }
+    }
+#endif
     close(fd);
 
     /**
