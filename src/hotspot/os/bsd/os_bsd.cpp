@@ -403,7 +403,11 @@ static char cpu_arch[] = "aarch64";
 #elif defined(PPC32)
 static char cpu_arch[] = "ppc";
 #elif defined(PPC64)
+#ifdef VM_LITTLE_ENDIAN
+static char cpu_arch[] = "ppc64le";
+#else
 static char cpu_arch[] = "ppc64";
+#endif
 #else
   #error Add appropriate cpu_arch setting
 #endif
