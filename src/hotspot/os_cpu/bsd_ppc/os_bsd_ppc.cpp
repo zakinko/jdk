@@ -1,6 +1,6 @@
 /*
- * Copyright (c) 1997, 2025, Oracle and/or its affiliates. All rights reserved.
- * Copyright (c) 2012, 2024 SAP SE. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2012, 2026 SAP SE. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -28,6 +28,7 @@
 #include "classfile/vmSymbols.hpp"
 #include "code/codeCache.hpp"
 #include "code/vtableStubs.hpp"
+#include "cppstdlib/cstdlib.hpp"
 #include "interpreter/interpreter.hpp"
 #include "jvm.h"
 #include "memory/allocation.inline.hpp"
@@ -51,6 +52,7 @@
 #include "runtime/timer.hpp"
 #include "runtime/vm_version.hpp"
 #include "signals_posix.hpp"
+#include "ucontext_bsd_ppc.hpp"
 #include "utilities/debug.hpp"
 #include "utilities/events.hpp"
 #include "utilities/vmError.hpp"
@@ -62,7 +64,6 @@
 # include <signal.h>
 # include <errno.h>
 # include <dlfcn.h>
-# include <stdlib.h>
 # include <stdio.h>
 # include <unistd.h>
 # include <sys/resource.h>
@@ -73,18 +74,19 @@
 # include <sys/wait.h>
 # include <pwd.h>
 # include <poll.h>
+#ifndef __OpenBSD__
 # include <ucontext.h>
+#endif
 #ifdef __FreeBSD__
 # include <sys/sysctl.h>
 # include <sys/procctl.h>
 # ifndef PROC_STACKGAP_STATUS
-#  define PROC_STACKGAP_STATUS	18
+#  define PROC_STACKGAP_STATUS 18
 # endif
 # ifndef PROC_STACKGAP_DISABLE
-#  define PROC_STACKGAP_DISABLE	0x0002
+#  define PROC_STACKGAP_DISABLE 0x0002
 # endif
 #endif /* __FreeBSD__ */
-
 
 address os::current_stack_pointer() {
   return (address)__builtin_frame_address(0);
@@ -101,35 +103,25 @@ char* os::non_memory_address_word() {
 // Frame information (pc, sp, fp) retrieved via ucontext
 // always looks like a C-frame according to the frame
 // conventions in frame_ppc64.hpp.
+// Unlike Linux, which reaches the volatile registers through a pointer the
+// kernel may or may not have filled in, the BSDs keep them in the context
+// itself, so there is nothing to check for before reading one.
 address os::Posix::ucontext_get_pc(const ucontext_t * uc) {
-  // On powerpc64, ucontext_t is not selfcontained but contains
-  // a pointer to an optional substructure (mcontext_t.regs) containing the volatile
-  // registers - NIP, among others.
-  // This substructure may or may not be there depending where uc came from:
-  // - if uc was handed over as the argument to a sigaction handler, a pointer to the
-  //   substructure was provided by the kernel when calling the signal handler, and
-  //   mc_srr0 can be accessed.
-  // - if uc was filled by getcontext(), it is undefined - getcontext() does not fill
-  //   it because the volatile registers are not needed to make setcontext() work.
-  //   Hopefully it was zero'd out beforehand.
-  guarantee(uc->uc_mcontext.mc_gpr != nullptr, "only use ucontext_get_pc in sigaction context");
-  return (address)uc->uc_mcontext.mc_srr0;
+  return (address)uc->context_pc;
 }
 
 // modify PC in ucontext.
-// Note: Only use this for an ucontext handed down to a signal handler. See comment
-// in ucontext_get_pc.
+// Note: Only use this for an ucontext handed down to a signal handler.
 void os::Posix::ucontext_set_pc(ucontext_t * uc, address pc) {
-  guarantee(uc->uc_mcontext.mc_gpr != nullptr, "only use ucontext_set_pc in sigaction context");
-  uc->uc_mcontext.mc_srr0 = (unsigned long)pc;
+  uc->context_pc = (intptr_t)pc;
 }
 
 static address ucontext_get_lr(const ucontext_t * uc) {
-  return (address)uc->uc_mcontext.mc_lr;
+  return (address)uc->context_lr;
 }
 
 intptr_t* os::Bsd::ucontext_get_sp(const ucontext_t * uc) {
-  return (intptr_t*)uc->uc_mcontext.mc_gpr[1/*REG_SP*/];
+  return (intptr_t*)uc->context_gpr(1/*REG_SP*/);
 }
 
 intptr_t* os::Bsd::ucontext_get_fp(const ucontext_t * uc) {
@@ -179,7 +171,7 @@ intptr_t* os::fetch_bcp_from_context(const void* ucVoid) {
   assert(ucVoid != nullptr, "invariant");
   const ucontext_t* uc = (const ucontext_t*)ucVoid;
   assert(os::Posix::ucontext_is_interpreter(uc), "invariant");
-  return reinterpret_cast<intptr_t*>(uc->uc_mcontext.regs->gpr[14]); // R14_bcp
+  return reinterpret_cast<intptr_t*>(uc->context_gpr(14)); // R14_bcp
 }
 
 frame os::get_sender_for_C_frame(frame* fr) {
@@ -204,28 +196,45 @@ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
   address stub = nullptr;
   address pc   = nullptr;
 
-  //%note os_trap_1
   if (info != nullptr && uc != nullptr && thread != nullptr) {
     pc = (address) os::Posix::ucontext_get_pc(uc);
 
     // Handle ALL stack overflow variations here
     if (sig == SIGSEGV) {
-      // Si_addr may not be valid due to a bug in the bsd-ppc64 kernel (see
-      // comment below). Use get_stack_bang_address instead of si_addr.
-      address addr = ((NativeInstruction*)pc)->get_stack_bang_address(uc);
+      // Use get_stack_bang_address instead of si_addr, as on Linux.
+      // If SIGSEGV is caused due to a branch to an invalid address an
+      // "Instruction Storage Interrupt" is generated and 'pc' (NIP) already
+      // contains the invalid address. Otherwise, the SIGSEGV is caused due to
+      // load/store instruction trying to load/store from/to an invalid address
+      // and causing a "Data Storage Interrupt", so we inspect the instruction
+      // in order to extract the faulty data address.
+      // Linux tells the two apart by the trap number in the mcontext, which
+      // not every BSD saves; the fault address says the same, since only an
+      // instruction fetch faults at the pc itself.
+      address addr;
+      if ((address)info->si_addr == pc) {
+        // Instruction Storage Interrupt (ISI)
+        addr = pc;
+      } else {
+        // Data Storage Interrupt (DSI): extract faulty data address
+        addr = ((NativeInstruction*)pc)->get_stack_bang_address(uc);
+      }
 
 #ifdef __FreeBSD__
       /*
-       * Determine whether the kernel stack guard pages have been disabled
+       * Determine whether the kernel stack guard pages have been disabled.
+       * Only a stack bang needs to know, and asking costs a system call on
+       * every SIGSEGV, implicit null checks among them.
        */
       int status = 0;
-      int ret = procctl(P_PID, getpid(), PROC_STACKGAP_STATUS, &status);
+      int ret = (addr == nullptr) ? 0 :
+                procctl(P_PID, getpid(), PROC_STACKGAP_STATUS, &status);
 
       /*
        * Check if the call to procctl(2) failed or the stack guard is not
        * disabled.  Either way, we'll then attempt a workaround.
        */
-      if (ret == -1 || !(status & PROC_STACKGAP_DISABLE)) {
+      if (addr != nullptr && (ret == -1 || !(status & PROC_STACKGAP_DISABLE))) {
           /*
            * Try to work around the problems caused on FreeBSD where the kernel
            * may place guard pages above JVM guard pages and prevent the Java
@@ -279,17 +288,9 @@ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
 
       CodeBlob *cb = nullptr;
       int stop_type = -1;
-      // Handle signal from NativeJump::patch_verified_entry().
-      if (sig == SIGILL && nativeInstruction_at(pc)->is_sigill_not_entrant()) {
-        if (TraceTraps) {
-          tty->print_cr("trap: not_entrant");
-        }
-        stub = SharedRuntime::get_handle_wrong_method_stub();
-      }
-
-      else if ((sig == (USE_POLL_BIT_ONLY ? SIGTRAP : SIGSEGV)) &&
-               // A bsd-ppc64 kernel before 2.6.6 doesn't set si_addr on some segfaults
-               // in 64bit mode (cf. http://www.kernel.org/pub/bsd/kernel/v2.6/ChangeLog-2.6.6),
+      if ((sig == (USE_POLL_BIT_ONLY ? SIGTRAP : SIGSEGV)) &&
+               // A linux-ppc64 kernel before 2.6.6 doesn't set si_addr on some segfaults
+               // in 64bit mode (cf. http://www.kernel.org/pub/linux/kernel/v2.6/ChangeLog-2.6.6),
                // especially when we try to read from the safepoint polling page. So the check
                //   (address)info->si_addr == os::get_standard_polling_page()
                // doesn't work for us. We use:
@@ -313,6 +314,17 @@ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
           tty->print_cr("trap: safepoint_poll at return at " INTPTR_FORMAT " (nmethod)", p2i(pc));
         }
         stub = SharedRuntime::polling_page_return_handler_blob()->entry_point();
+      }
+
+      // SIGTRAP-based nmethod entry barriers.
+      else if (sig == SIGTRAP && TrapBasedNMethodEntryBarriers &&
+               nativeInstruction_at(pc)->is_sigtrap_nmethod_entry_barrier() &&
+               CodeCache::contains((void*) pc)) {
+        if (TraceTraps) {
+          tty->print_cr("trap: nmethod entry barrier at " INTPTR_FORMAT " (SIGTRAP)", p2i(pc));
+        }
+        stub = StubRoutines::method_entry_barrier();
+        uc->context_lr = (intptr_t)(pc + BytesPerInstWord); // emulate call by setting LR
       }
 
       // SIGTRAP-based ic miss check in compiled code.
@@ -408,7 +420,8 @@ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
                         // flushing of icache is not necessary.
         stub = pc + 4;  // continue with next instruction.
       }
-      else if (thread->thread_state() == _thread_in_vm &&
+      else if ((thread->thread_state() == _thread_in_vm ||
+                thread->thread_state() == _thread_in_native) &&
                sig == SIGBUS && thread->doing_unsafe_access()) {
         address next_pc = pc + 4;
         if (UnsafeMemoryAccess::contains_pc(pc)) {
@@ -417,6 +430,15 @@ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
         next_pc = SharedRuntime::handle_unsafe_access(thread, next_pc);
         os::Posix::ucontext_set_pc(uc, next_pc);
         return true;
+      }
+    }
+
+    // jni_fast_Get<Primitive>Field can trap at certain pc's if a GC kicks in
+    // and the heap gets shrunk before the field access.
+    if (stub == nullptr && ((sig == SIGSEGV) || (sig == SIGBUS))) {
+      address addr = JNI_FastGetField::find_slowcase_pc(pc);
+      if (addr != (address)-1) {
+        stub = addr;
       }
     }
   }
@@ -461,12 +483,12 @@ void os::print_context(outputStream *st, const void *context) {
   const ucontext_t* uc = (const ucontext_t*)context;
 
   st->print_cr("Registers:");
-  st->print("pc =" INTPTR_FORMAT "  ", uc->uc_mcontext.mc_srr0);
-  st->print("lr =" INTPTR_FORMAT "  ", uc->uc_mcontext.mc_lr);
-  st->print("ctr=" INTPTR_FORMAT "  ", uc->uc_mcontext.mc_ctr);
+  st->print("pc =" INTPTR_FORMAT "  ", (intptr_t)uc->context_pc);
+  st->print("lr =" INTPTR_FORMAT "  ", (intptr_t)uc->context_lr);
+  st->print("ctr=" INTPTR_FORMAT "  ", (intptr_t)uc->context_ctr);
   st->cr();
   for (int i = 0; i < 32; i++) {
-    st->print("r%-2d=" INTPTR_FORMAT "  ", i, uc->uc_mcontext.mc_gpr[i]);
+    st->print("r%-2d=" INTPTR_FORMAT "  ", i, (intptr_t)uc->context_gpr(i));
     if (i % 3 == 2) st->cr();
   }
   st->cr();
@@ -487,17 +509,17 @@ void os::print_register_info(outputStream *st, const void *context, int& continu
     continuation = n + 1;
     switch (n) {
     case 0:
-      st->print("pc ="); print_location(st, (intptr_t)uc->uc_mcontext.mc_srr0);
+      st->print("pc ="); print_location(st, (intptr_t)uc->context_pc);
       break;
     case 1:
-      st->print("lr ="); print_location(st, (intptr_t)uc->uc_mcontext.mc_lr);
+      st->print("lr ="); print_location(st, (intptr_t)uc->context_lr);
       break;
     case 2:
-      st->print("ctr ="); print_location(st, (intptr_t)uc->uc_mcontext.mc_ctr);
+      st->print("ctr ="); print_location(st, (intptr_t)uc->context_ctr);
       break;
     default:
       st->print("r%-2d=", n-3);
-      print_location(st, uc->uc_mcontext.mc_gpr[n-3]);
+      print_location(st, (intptr_t)uc->context_gpr(n-3));
       break;
     }
     ++n;
@@ -506,7 +528,13 @@ void os::print_register_info(outputStream *st, const void *context, int& continu
 
 extern "C" {
   int SpinPause() {
-    return 0;
+    // Setting prio low, then prio medium results in a pseudo yield.
+    // Yield (or 27,27,27) was never implemented on PPC.
+    //   or 1,1,1 = smt_prio_low
+    //   or 2,2,2 = smt_prio_medium
+    asm volatile ("or 1,1,1\n\t"
+                  "or 2,2,2" : : : "memory");
+    return 1;
   }
 }
 
@@ -520,11 +548,5 @@ int os::extra_bang_size_in_bytes() {
   // PPC does not require the additional stack bang.
   return 0;
 }
-
-#ifdef HAVE_FUNCTION_DESCRIPTORS
-void* os::Bsd::resolve_function_descriptor(void* p) {
-  return ((const FunctionDescriptor*)p)->entry();
-}
-#endif
 
 void os::setup_fpu() {}
