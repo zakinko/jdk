@@ -76,7 +76,9 @@ ifeq ($(call isTargetOs, linux bsd), true)
   BUILD_TEST_libDebuginfoTest_ZIP_EXTERNAL_DEBUG_SYMBOLS := false
   HOTSPOT_JTREG_LIBRARIES_STRIP_SYMBOLS_libDebuginfoTest := true
   BUILD_TEST_libDebuginfoTest_STRIPFLAGS := --strip-all -R .note.gnu.build-id
-  ifeq ($(call isTargetCpuBits, 32), true)
+  # libatomic is gcc's; the BSDs have no such library and take the 8-byte
+  # atomics from libc or inline, as LIB_SETUP_JVM_LIBS already assumes.
+  ifeq ($(call isTargetOs, linux)+$(call isTargetCpuBits, 32), true+true)
     HOTSPOT_JTREG_LIBRARIES_LIBS_libSuspendInCritical += -latomic
   endif
 else
