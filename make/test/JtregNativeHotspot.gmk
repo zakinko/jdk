@@ -69,7 +69,9 @@ ifeq ($(call isTargetOs, linux bsd), true)
   HOTSPOT_JTREG_LIBRARIES_LIBS_libatExit += $(LIBDL)
   HOTSPOT_JTREG_LIBRARIES_LIBS_libAsyncGetCallTraceTest := $(LIBDL)
   HOTSPOT_JTREG_LIBRARIES_LDFLAGS_libfast-math := -ffast-math
-  ifeq ($(call isTargetCpuBits, 32), true)
+  # libatomic is gcc's; the BSDs have no such library and take the 8-byte
+  # atomics from libc or inline, as LIB_SETUP_JVM_LIBS already assumes.
+  ifeq ($(call isTargetOs, linux)+$(call isTargetCpuBits, 32), true+true)
     HOTSPOT_JTREG_LIBRARIES_LIBS_libSuspendInCritical += -latomic
   endif
 else
