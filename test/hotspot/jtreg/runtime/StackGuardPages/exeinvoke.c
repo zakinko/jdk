@@ -53,6 +53,12 @@
 #if defined(__FreeBSD__) || defined(__OpenBSD__)
 #include <pthread_np.h>
 #endif
+#ifdef __NetBSD__
+#include <lwp.h>
+// NetBSD's stdlib.h declares alloca() as a function, and libc has none;
+// under -std=c11 clang does not take it as the builtin on its own.
+#define alloca(size) __builtin_alloca(size)
+#endif
 
 #define CLASS_PATH_OPT "-Djava.class.path="
 
@@ -73,6 +79,10 @@ int gettid(void) {
 #elif defined(__OpenBSD__)
 pid_t gettid() {
   return getthrid();
+}
+#elif defined(__NetBSD__)
+pid_t gettid() {
+  return _lwp_self();
 }
 #else
 pid_t gettid() {
