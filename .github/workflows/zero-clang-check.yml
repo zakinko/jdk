@@ -22,7 +22,7 @@ jobs:
       - name: Deps
         shell: bash
         run: |
-          sudo apt-get update -q && sudo apt-get install -yq clang libffi-dev libasound2-dev libcups2-dev libfontconfig1-dev libx11-dev libxext-dev libxrender-dev libxrandr-dev libxtst-dev libxt-dev
+          sudo apt-get update -q && sudo apt-get install -yq clang lld libffi-dev libasound2-dev libcups2-dev libfontconfig1-dev libx11-dev libxext-dev libxrender-dev libxrandr-dev libxtst-dev libxt-dev
           . make/conf/github-actions.conf
           mkdir -p ../bootjdk && curl -sL "$LINUX_X64_BOOT_JDK_URL" | tar -xz -C ../bootjdk --strip-components=1
       - name: Build
