@@ -29,7 +29,9 @@ jobs:
         shell: bash
         run: |
           bash configure --with-jvm-variants=zero --with-toolchain-type=clang --with-debug-level=release --disable-precompiled-headers --with-boot-jdk=$PWD/../bootjdk > conf.log 2>&1 || { tail -40 conf.log; exit 1; }
+          set +e
           make hotspot > build.log 2>&1; rc=$?
           grep -E 'error:' build.log | sort -u | head -20
+          echo "make exit status: $rc"
           tail -5 build.log
           exit $rc
