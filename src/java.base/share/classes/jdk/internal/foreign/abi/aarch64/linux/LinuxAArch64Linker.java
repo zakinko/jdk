@@ -30,6 +30,7 @@ import jdk.internal.foreign.abi.AbstractLinker;
 import jdk.internal.foreign.abi.LinkerOptions;
 import jdk.internal.foreign.abi.SharedUtils;
 import jdk.internal.foreign.abi.aarch64.CallArranger;
+import jdk.internal.util.StaticProperty;
 
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.MemoryLayout;
@@ -44,9 +45,15 @@ import java.util.Map;
  */
 public final class LinuxAArch64Linker extends AbstractLinker {
 
+    // wchar_t is unsigned in AAPCS64 and on FreeBSD, but OpenBSD and
+    // NetBSD keep the signed int they use on every architecture
+    private static final boolean SIGNED_WCHAR =
+            StaticProperty.osName().equals("OpenBSD")
+            || StaticProperty.osName().equals("NetBSD");
+
     static final Map<String, MemoryLayout> CANONICAL_LAYOUTS =
             SharedUtils.canonicalLayouts(ValueLayout.JAVA_LONG, ULONG,
-                    UBYTE, UINT);
+                    UBYTE, SIGNED_WCHAR ? ValueLayout.JAVA_INT : UINT);
 
     public static LinuxAArch64Linker getInstance() {
         final class Holder {
