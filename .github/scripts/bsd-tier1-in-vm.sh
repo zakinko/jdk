@@ -271,7 +271,11 @@ case `uname -m` in
     #   com.sun.jdi.connect.TransportTimeoutException: timeout waiting for
     #   connection @ com.sun.jdi.SocketListen ... {timeout=timeout=5000, ...}
     # MultipleDocumentationTest did so on OpenBSD with the fixed QEMU; it
-    # and the other three did on all three BSDs before.
+    # and the other three did on all three BSDs before.  Five more did on
+    # OpenBSD after the rebase onto bsd-port: JdiFailingListenExecution-
+    # ControlTest, ConcurrentHistoryLoadingTest, ExceptionMessageTest,
+    # StartOptionTest and ToolSimpleTest, with the same TransportTimeout,
+    # and RemoteAgentHandshakeTest, whose accept() waits the same 5000 ms.
     #
     # Some twenty more, most of them ForkJoinPool and virtual thread tests,
     # used to stall outright here, with tasks queued and every worker
@@ -281,7 +285,7 @@ case `uname -m` in
     # out.  The jshell ones above were among them, but they also wait on a
     # timer nothing scales, so they stay out.
     if [ -s "$PWD/shard-tests.txt" ]; then
-      grep -E '(javac/file/zip/T6836682|foreign/TestUpcallStress|jshell/ToolTabSnippetTest|jshell/MultipleDocumentationTest|jshell/ToolProviderTest|jshell/JdiFailingLaunchExecutionControlTest|jshell/JdiStarterTest)\.java' \
+      grep -E '(javac/file/zip/T6836682|foreign/TestUpcallStress|jshell/ToolTabSnippetTest|jshell/MultipleDocumentationTest|jshell/ToolProviderTest|jshell/JdiFailingLaunchExecutionControlTest|jshell/JdiStarterTest|jshell/JdiFailingListenExecutionControlTest|jshell/ConcurrentHistoryLoadingTest|jshell/ExceptionMessageTest|jshell/StartOptionTest|jshell/ToolSimpleTest|jshell/RemoteAgentHandshakeTest)\.java' \
           "$PWD/shard-tests.txt" | sed 's/$/ 0000000 generic-all/' >> "$PWD/extra-problems.txt" || :
     fi
     # gc/epsilon/TestInitAllocs starts 500 JVMs one after another, in each
@@ -292,6 +296,16 @@ case `uname -m` in
     # JVM, and nothing says the driver had stopped rather than not
     # finished; a hundred starts are left for it to make here.
     javaopts="$javaopts -Dtries=100"
+    if [ "$os" = OpenBSD ]; then
+      # runtime/valhalla/valuetypes/ValueTypesTest ran out of its 1440
+      # seconds in both variants on OpenBSD aarch64, its GC threads still
+      # busy when the timeout handler came; FreeBSD and NetBSD aarch64
+      # finish it.  The test has only variants, and each has to be named.
+      cat >> "$PWD/extra-problems.txt" <<'P'
+runtime/valhalla/valuetypes/ValueTypesTest.java#default 0000000 generic-all
+runtime/valhalla/valuetypes/ValueTypesTest.java#force-non-tearable 0000000 generic-all
+P
+    fi
     if [ "$os" = NetBSD ]; then
       # NetBSD aarch64 lets the read past the end of a truncated, mapped
       # file through, as DragonFly does, and fails the same two tests:
