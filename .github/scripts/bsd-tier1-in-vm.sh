@@ -248,6 +248,16 @@ P
   # processes and waits for each to exit.
   echo "java/lang/ProcessHandle/OnExitTest.java 0000000 generic-all" >> "$PWD/extra-problems.txt"
 fi
+if [ "$os" = NetBSD ]; then
+  # serviceability/threads/ThreadInfoTest waits for a moment when both of
+  # its threads have ended, and leans on their lives (1 and 10 ms), the
+  # replacer's poll (1 ms) and the sampler's (10 ms) being different.  At
+  # NetBSD's default hz of 100 each of those sleeps takes 20 ms -- on 11.1
+  # amd64 nanosleep of 1 ms and of 10 ms both averaged 20 ms -- so they run
+  # in step, one thread is always alive, and the test spins until its 480 s
+  # are gone ("ThreadInfos found (Threads alive): 1" to the end).
+  echo "serviceability/threads/ThreadInfoTest.java 0000000 generic-all" >> "$PWD/extra-problems.txt"
+fi
 case `uname -m` in
   arm64|aarch64|evbarm)
     # The aarch64 guests run under QEMU without acceleration -- the arm
