@@ -1,0 +1,60 @@
+/*
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
+ *
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.
+ *
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
+ *
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
+ *
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
+ *
+ */
+
+#ifndef SHARE_CPPSTDLIB_CMATH_HPP
+#define SHARE_CPPSTDLIB_CMATH_HPP
+
+#include "utilities/compilerWarnings.hpp"
+
+// HotSpot usage for <cmath>:
+//
+// <cmath> provides what <math.h> provides, plus additional overloads for the
+// arithmetic types (C++17 29.9.1), the three-argument hypot (29.9.3), and the
+// mathematical special functions (29.9.5).
+//
+// The functions inherited from the C library do not throw exceptions
+// (C++17 20.5.5.12/2), and none of them allocate. None of them are already
+// forbidden for HotSpot.
+//
+// We assume <cmath> provides definitions in the global namespace, in
+// addition to providing them in the std namespace. Either may be used.
+// The std::abs overloads for floating point types come from here; the ones
+// for integral types come from <cstdlib>.
+//
+// forbidden:
+// - The mathematical special functions (std::assoc_laguerre through
+//   std::sph_neumann, 29.9.5). They are not C functions, so the no-throw
+//   guarantee above does not apply to them, and libstdc++ throws
+//   std::domain_error for some invalid arguments. libc++ does not provide
+//   them at all.
+
+BEGIN_ALLOW_FORBIDDEN_FUNCTIONS
+#include "utilities/vmassert_uninstall.hpp"
+
+#include <cmath>
+
+#include "utilities/vmassert_reinstall.hpp" // don't reorder
+END_ALLOW_FORBIDDEN_FUNCTIONS
+
+#endif // SHARE_CPPSTDLIB_CMATH_HPP

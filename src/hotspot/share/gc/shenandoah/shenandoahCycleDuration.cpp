@@ -22,12 +22,11 @@
  *
  */
 
+#include "cppstdlib/cmath.hpp"
 #include "gc/shenandoah/shenandoahCycleDuration.hpp"
 #include "logging/log.hpp"
 #include "logging/logTag.hpp"
 #include "runtime/mutexLocker.hpp"
-
-#include <cmath>
 
 
 ShenandoahCycleDuration::ShenandoahCycleDuration(uint size)
