@@ -31,6 +31,7 @@
 // globally used constants & types, class (forward)
 // declarations and a few frequently used utility functions.
 
+#include "cppstdlib/cmath.hpp"
 #include "cppstdlib/cstdlib.hpp"
 
 #include <alloca.h>
@@ -40,7 +41,6 @@
 #include <fcntl.h>
 #include <inttypes.h>
 #include <limits.h>
-#include <math.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stddef.h>
@@ -64,18 +64,18 @@
 
 // checking for nanness
 #if defined(__APPLE__)
-inline int g_isnan(double f) { return isnan(f); }
+inline int g_isnan(double f) { return std::isnan(f); }
 #elif defined(LINUX) || defined(_ALLBSD_SOURCE) || defined(_AIX)
-inline int g_isnan(float  f) { return isnan(f); }
-inline int g_isnan(double f) { return isnan(f); }
+inline int g_isnan(float  f) { return std::isnan(f); }
+inline int g_isnan(double f) { return std::isnan(f); }
 #else
 #error "missing platform-specific definition here"
 #endif
 
 // Checking for finiteness
 
-inline int g_isfinite(jfloat  f)                 { return isfinite(f); }
-inline int g_isfinite(jdouble f)                 { return isfinite(f); }
+inline int g_isfinite(jfloat  f)                 { return std::isfinite(f); }
+inline int g_isfinite(jdouble f)                 { return std::isfinite(f); }
 
 #if defined(_LP64) && defined(__APPLE__)
 #define JLONG_FORMAT          "%ld"
