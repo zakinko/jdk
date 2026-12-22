@@ -269,6 +269,22 @@ case "$os" in
     # of the libstdc++ headers on DragonFly.
     bsdtar -xf dfly.iso -C "$sysroot" usr/include usr/lib usr/libdata lib
     rm -f dfly.iso
+    # libjsound needs ALSA here as on FreeBSD, from the alsa-lib package.  The
+    # repository keeps only the newest one, so its name is read from the
+    # directory listing.  Member names in a package start at /.
+    pkgs=https://mirror-master.dragonflybsd.org/dports/dragonfly:6.4:x86:64/LATEST/All
+    alsa=$(curl -fsSL --retry 3 --max-time 300 "$pkgs/" |
+        grep -oE 'href="alsa-lib-[0-9][^"]*[.]pkg"' |
+        cut -d'"' -f2 | sort -V | tail -1)
+    if [ -z "$alsa" ]; then
+      echo "no alsa-lib under $pkgs" >&2
+      exit 1
+    fi
+    fetch alsa-lib.pkg "$pkgs/$alsa"
+    echo "extracting alsa-lib.pkg"
+    sudo bsdtar -xf alsa-lib.pkg -C "$sysroot" \
+        /usr/local/include /usr/local/lib
+    rm -f alsa-lib.pkg
     ;;
 
   *)
