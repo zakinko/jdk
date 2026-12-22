@@ -128,6 +128,7 @@
   #include <link.h>
   // struct kinfo_proc
   #include <sys/kinfo.h>
+  #include <machine/vmparam.h>
 #endif
 
 #ifdef __APPLE__
