@@ -84,6 +84,10 @@ pid_t gettid() {
 pid_t gettid() {
   return _lwp_self();
 }
+#elif defined(__DragonFly__)
+pid_t gettid() {
+  return lwp_gettid();
+}
 #else
 pid_t gettid() {
   return (pid_t) syscall(SYS_gettid);
