@@ -52,6 +52,11 @@ on:
         required: false
         type: boolean
         default: false
+      ccache:
+        description: 'Keep the compiled objects for the next run'
+        required: false
+        type: boolean
+        default: false
       targets:
         description: 'JSON matrix of targets to cross-build'
         required: false
@@ -149,6 +154,29 @@ jobs:
           '${{ matrix.target-os }}' '${{ matrix.target-triple }}'
           "$PWD/sysroot" "$PWD/cross-bin" '${{ matrix.llvm-suffix }}'
 
+      # The compiler ccache is given is a wrapper written anew by the step
+      # above, so its time says nothing.  Hash the wrappers, which hold the
+      # target's flags, and what the clang behind them says it is.
+      - name: 'Set up ccache'
+        run: |
+          sudo apt-get install ccache
+          {
+            echo "CCACHE_DIR=$PWD/.ccache"
+            echo "CCACHE_MAXSIZE=500M"
+            echo "CCACHE_COMPILERTYPE=clang"
+            echo "CCACHE_COMPILERCHECK=%compiler% --version"
+            echo "CCACHE_EXTRAFILES=$PWD/cross-bin/${{ matrix.target-triple }}-clang:$PWD/cross-bin/${{ matrix.target-triple }}-clang++"
+          } >> "$GITHUB_ENV"
+        if: inputs.ccache
+
+      - name: 'Restore the compiled objects'
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.conf-name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-${{ matrix.conf-name }}-
+        if: inputs.ccache
+
       - name: 'Configure'
         run: >
           PATH="$PWD/cross-bin:$PATH"
@@ -173,6 +201,7 @@ jobs:
           CXX=${{ matrix.target-triple }}-clang++
           BUILD_CC=clang
           BUILD_CXX=clang++
+          ${{ inputs.ccache && '--enable-ccache' || '' }}
           ${{ matrix.extra-configure }}
           ${{ inputs.extra-conf-options }} ${{ inputs.configure-arguments }} || (
           echo "Dumping config.log:" &&
@@ -186,6 +215,19 @@ jobs:
           make-target: "product-bundles test-bundles ${{ inputs.make-arguments }}"
           platform: ${{ matrix.conf-name }}
         if: inputs.dry-run == false
+
+      # A build that failed has compiled most of its files all the same, and
+      # the one after the fix is the one that wants them.
+      - name: 'Say what ccache did'
+        run: ccache -s -v
+        if: always() && inputs.ccache
+
+      - name: 'Save the compiled objects'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.conf-name }}-${{ github.run_id }}-${{ github.run_attempt }}
+        if: always() && inputs.ccache
 
       # NetBSD 10's run-time linker refuses a shared object that does not have
       # exactly two PT_LOAD segments, and then reports the refusal as the file

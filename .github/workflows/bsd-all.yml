@@ -86,6 +86,7 @@ jobs:
       cancel-in-progress: true
     uses: ./.github/workflows/build-bsd.yml
     with:
+      ccache: true
       targets: >-
         {"include":[
           {"target-os":"dragonfly","arch":"x86_64",
