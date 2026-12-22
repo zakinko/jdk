@@ -25,6 +25,12 @@ on:
     paths-ignore:
       - '.github/workflows/aarch64-probe.yml'
   workflow_dispatch:
+    inputs:
+      only:
+        description: 'Build and test this much'
+        type: choice
+        options: [all, dragonfly]
+        default: all
 
 # No run-wide concurrency: a push would then cancel tier1, which takes
 # hours, every time a fix went in, and no run would ever finish one.  A
@@ -34,6 +40,7 @@ on:
 jobs:
   hotspot:
     name: hotspot
+    if: ${{ inputs.only != 'dragonfly' }}
     concurrency:
       group: bsd-build-hotspot-${{ github.ref }}
       cancel-in-progress: true
@@ -50,9 +57,6 @@ jobs:
           {"target-os":"openbsd","arch":"x86_64",
            "target-triple":"x86_64-unknown-openbsd7.9",
            "conf-name":"bsd-x86_64-openbsd"},
-          {"target-os":"dragonfly","arch":"x86_64",
-           "target-triple":"x86_64-unknown-dragonfly",
-           "conf-name":"bsd-x86_64-dragonfly"},
           {"target-os":"netbsd","arch":"aarch64",
            "target-triple":"aarch64-unknown-netbsd",
            "conf-name":"bsd-aarch64-netbsd"},
@@ -74,8 +78,23 @@ jobs:
            "conf-name":"bsd-powerpc64-openbsd",
            "llvm-suffix":"-20"}]}
 
+  # On its own, so that it can be built and tested without the others.
+  dragonfly:
+    name: dragonfly
+    concurrency:
+      group: bsd-build-dragonfly-${{ github.ref }}
+      cancel-in-progress: true
+    uses: ./.github/workflows/build-bsd.yml
+    with:
+      targets: >-
+        {"include":[
+          {"target-os":"dragonfly","arch":"x86_64",
+           "target-triple":"x86_64-unknown-dragonfly",
+           "conf-name":"bsd-x86_64-dragonfly"}]}
+
   zero:
     name: zero
+    if: ${{ inputs.only != 'dragonfly' }}
     concurrency:
       group: bsd-build-zero-${{ github.ref }}
       cancel-in-progress: true
@@ -122,6 +141,7 @@ jobs:
 
   headful:
     name: headful
+    if: ${{ inputs.only != 'dragonfly' }}
     concurrency:
       group: bsd-build-headful-${{ github.ref }}
       cancel-in-progress: true
@@ -164,6 +184,7 @@ jobs:
   # each load-acquire as well, for every aarch64 guest to run under.
   qemu:
     name: qemu
+    if: ${{ inputs.only != 'dragonfly' }}
     runs-on: ubuntu-24.04-arm
     steps:
       - name: 'Checkout the patch'
@@ -207,7 +228,7 @@ jobs:
   tier1:
     name: tier1
     needs: [jtreg, hotspot, qemu]
-    if: ${{ !cancelled() && needs.jtreg.result == 'success' }}
+    if: ${{ !cancelled() && inputs.only != 'dragonfly' && needs.jtreg.result == 'success' }}
     concurrency:
       group: bsd-tier1-${{ github.ref }}-${{ matrix.platform }}
       cancel-in-progress: false
@@ -218,7 +239,6 @@ jobs:
           - {os: netbsd,    arch: '',        platform: bsd-x86_64-netbsd,     release: '10.1',  runner: ubuntu-24.04,     timeout-factor: '4',  shards: '[1]',     shard-count: '1'}
           - {os: freebsd,   arch: '',        platform: bsd-x86_64-freebsd,    release: '15.1',  runner: ubuntu-24.04,     timeout-factor: '4',  shards: '[1]',     shard-count: '1'}
           - {os: openbsd,   arch: '',        platform: bsd-x86_64-openbsd,    release: '7.9',   runner: ubuntu-24.04,     timeout-factor: '4',  shards: '[1]',     shard-count: '1'}
-          - {os: dragonfly, arch: '',        platform: bsd-x86_64-dragonfly,  release: '6.4.2', runner: ubuntu-24.04,     timeout-factor: '8',  shards: '[1]',     shard-count: '1'}
           - {os: netbsd,    arch: 'aarch64', platform: bsd-aarch64-netbsd,    release: '10.1',  runner: ubuntu-24.04-arm, timeout-factor: '12', shards: '[1,2,3,4]', shard-count: '4'}
           - {os: freebsd,   arch: 'aarch64', platform: bsd-aarch64-freebsd,   release: '15.1',  runner: ubuntu-24.04-arm, timeout-factor: '12', shards: '[1,2,3,4]', shard-count: '4'}
           - {os: openbsd,   arch: 'aarch64', platform: bsd-aarch64-openbsd,   release: '7.9',   runner: ubuntu-24.04-arm, timeout-factor: '12', shards: '[1,2,3,4]', shard-count: '4'}
@@ -232,3 +252,16 @@ jobs:
       timeout-factor: ${{ matrix.timeout-factor }}
       shards: ${{ matrix.shards }}
       shard-count: ${{ matrix.shard-count }}
+
+  tier1-dragonfly:
+    name: tier1
+    needs: [jtreg, dragonfly]
+    concurrency:
+      group: bsd-tier1-${{ github.ref }}-bsd-x86_64-dragonfly
+      cancel-in-progress: false
+    uses: ./.github/workflows/test-bsd.yml
+    with:
+      target-os: dragonfly
+      platform: bsd-x86_64-dragonfly
+      release: '6.4.2'
+      timeout-factor: '8'
