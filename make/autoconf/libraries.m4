@@ -76,7 +76,8 @@ AC_DEFUN_ONCE([LIB_DETERMINE_DEPENDENCIES],
 
   # Check if alsa is needed
   if test "x$OPENJDK_TARGET_OS" = xlinux || test "x$OPENJDK_TARGET_OS_ENV" = xbsd.freebsd \
-      || test "x$OPENJDK_TARGET_OS_ENV" = xbsd.netbsd; then
+      || test "x$OPENJDK_TARGET_OS_ENV" = xbsd.netbsd \
+      || test "x$OPENJDK_TARGET_OS_ENV" = xbsd.dragonfly; then
     NEEDS_LIB_ALSA=true
   else
     NEEDS_LIB_ALSA=false
