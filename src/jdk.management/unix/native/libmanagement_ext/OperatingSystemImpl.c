@@ -61,6 +61,10 @@
 #include <vm/vm_param.h>
 #endif
 
+#ifdef __NetBSD__
+#include <uvm/uvm_extern.h>
+#endif
+
 #if defined(_AIX)
 #include <libperfstat.h>
 #endif
@@ -121,6 +125,16 @@ static jlong get_total_or_available_swap_space_size(JNIEnv* env, jboolean availa
            npages -= xsw.xsw_used;
     }
     return (npages * page_size);
+#elif defined(__NetBSD__)
+    struct uvmexp_sysctl uv;
+    size_t size = sizeof(uv);
+    int mib[2] = { CTL_VM, VM_UVMEXP2 };
+    if (sysctl(mib, 2, &uv, &size, NULL, 0) != 0) {
+        throw_internal_error(env, "sysctl vm.uvmexp2 failed");
+        return -1;
+    }
+    return available ? (jlong)(uv.swpages - uv.swpginuse) * uv.pagesize
+                     : (jlong)uv.swpages * uv.pagesize;
 #else /* _ALLBSD_SOURCE */
     /*
      * XXXBSD: there's no way available to get swap info in
@@ -251,6 +265,15 @@ Java_com_sun_management_internal_OperatingSystemImpl_getFreeMemorySize0
        free_pages += npages;
     }
     return (free_pages * page_size);
+#elif defined(__NetBSD__)
+    struct uvmexp_sysctl uv;
+    size_t size = sizeof(uv);
+    int mib[2] = { CTL_VM, VM_UVMEXP2 };
+    if (sysctl(mib, 2, &uv, &size, NULL, 0) != 0) {
+        throw_internal_error(env, "sysctl vm.uvmexp2 failed");
+        return -1;
+    }
+    return (jlong)uv.free * uv.pagesize;
 #elif defined(_ALLBSD_SOURCE)
     /*
      * XXBSDL no way to do it in FreeBSD

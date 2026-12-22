@@ -113,6 +113,7 @@
 #ifdef __NetBSD__
   #include <link_elf.h>
   #include <lwp.h>
+  #include <uvm/uvm_extern.h>
   #include <machine/vmparam.h>
 #endif
 
@@ -267,6 +268,15 @@ void os::Bsd::print_uptime_info(outputStream* st) {
   }
 }
 
+#ifdef __NetBSD__
+// vm.uvmexp2 carries the swap figures; the counts are in pages.
+static bool netbsd_uvmexp(struct uvmexp_sysctl* uv) {
+  size_t size = sizeof(*uv);
+  int mib[2] = { CTL_VM, VM_UVMEXP2 };
+  return sysctl(mib, 2, uv, &size, nullptr, 0) == 0;
+}
+#endif
+
 bool os::total_swap_space(physical_memory_size_type& value) {
   return Machine::total_swap_space(value);
 }
@@ -302,6 +312,13 @@ bool os::Machine::total_swap_space(physical_memory_size_type& value) {
     npages += xsw.xsw_nblks;
   }
   value = static_cast<physical_memory_size_type>(npages * page_size);
+  return true;
+#elif defined(__NetBSD__)
+  struct uvmexp_sysctl uv;
+  if (!netbsd_uvmexp(&uv)) {
+    return false;
+  }
+  value = static_cast<physical_memory_size_type>(uv.swpages * uv.pagesize);
   return true;
 #else
   return false;
@@ -343,6 +360,13 @@ bool os::Machine::free_swap_space(physical_memory_size_type& value) {
     npages += (xsw.xsw_nblks - xsw.xsw_used);
   }
   value = static_cast<physical_memory_size_type>(npages * page_size);
+  return true;
+#elif defined(__NetBSD__)
+  struct uvmexp_sysctl uv;
+  if (!netbsd_uvmexp(&uv)) {
+    return false;
+  }
+  value = static_cast<physical_memory_size_type>((uv.swpages - uv.swpginuse) * uv.pagesize);
   return true;
 #else
   return false;
