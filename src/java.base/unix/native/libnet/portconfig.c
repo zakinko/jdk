@@ -62,35 +62,43 @@ static int getPortRange(struct portrange *range)
     }
 #elif defined(__OpenBSD__)
     {
-        int mib[3];
+        int mib[4];
         mib[0] = CTL_NET;
         mib[1] = PF_INET;
+        mib[2] = IPPROTO_IP;
 
-        mib[2] = IPCTL_IPPORT_HIFIRSTAUTO;
+        mib[3] = IPCTL_IPPORT_HIFIRSTAUTO;
         size_t rlen = sizeof(range->lower);
-        if (sysctl(mib, 3, &range->lower, &rlen, NULL, 0) == -1)
+        if (sysctl(mib, 4, &range->lower, &rlen, NULL, 0) == -1)
             return -1;
 
-        mib[2] = IPCTL_IPPORT_HILASTAUTO;
+        mib[3] = IPCTL_IPPORT_HILASTAUTO;
         rlen = sizeof(range->higher);
-        if (sysctl(mib, 3, &range->higher, &rlen, NULL, 0) == -1)
+        if (sysctl(mib, 4, &range->higher, &rlen, NULL, 0) == -1)
             return -1;
 
         return 0;
     }
 #elif defined(_ALLBSD_SOURCE)
+#ifdef __NetBSD__
+#define PORTRANGE_FIRST "net.inet.ip.anonportmin"
+#define PORTRANGE_LAST  "net.inet.ip.anonportmax"
+#else
+#define PORTRANGE_FIRST "net.inet.ip.portrange.first"
+#define PORTRANGE_LAST  "net.inet.ip.portrange.last"
+#endif
     {
         int ret;
         size_t size = sizeof(range->lower);
         ret = sysctlbyname(
-            "net.inet.ip.portrange.first", &range->lower, &size, 0, 0
+            PORTRANGE_FIRST, &range->lower, &size, 0, 0
         );
         if (ret == -1) {
             return -1;
         }
         size = sizeof(range->higher);
         ret = sysctlbyname(
-            "net.inet.ip.portrange.last", &range->higher, &size, 0, 0
+            PORTRANGE_LAST, &range->higher, &size, 0, 0
         );
         return ret;
     }
