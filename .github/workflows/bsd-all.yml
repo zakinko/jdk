@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: 'base, cross, prs, tree, without, or all'
+        description: 'base, cross, prs, tree, without, runtime, or all'
         required: false
         default: 'all'
 
@@ -43,3 +43,42 @@ jobs:
     with:
       variant: without
       targets: '{"include": [{"target-os": "openbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-openbsd7.9", "conf-name": "no105-bsd-x86_64-openbsd", "variant": "no105"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "no107-bsd-x86_64-netbsd", "variant": "no107"}, {"target-os": "netbsd", "arch": "aarch64", "target-triple": "aarch64-unknown-netbsd", "conf-name": "no108-bsd-aarch64-netbsd", "variant": "no108"}, {"target-os": "openbsd", "arch": "aarch64", "target-triple": "aarch64-unknown-openbsd7.9", "conf-name": "no108-bsd-aarch64-openbsd", "llvm-suffix": "-21", "variant": "no108"}, {"target-os": "netbsd", "arch": "i386", "target-triple": "i386-unknown-netbsd", "conf-name": "no113-bsd-i386-netbsd", "extra-configure": "--with-jvm-variants=zero --with-libffi-include=$PWD/sysroot/usr/pkg/include --with-libffi-lib=$PWD/sysroot/usr/pkg/lib", "variant": "no113"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "no115-bsd-x86_64-netbsd", "variant": "no115"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "no115-bsd-x86_64-freebsd", "variant": "no115"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "no116-bsd-x86_64-netbsd", "variant": "no116"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "no117-bsd-x86_64-netbsd", "variant": "no117"}, {"target-os": "openbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-openbsd7.9", "conf-name": "no117-bsd-x86_64-openbsd", "variant": "no117"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "no119-bsd-x86_64-netbsd", "variant": "no119"}, {"target-os": "openbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-openbsd7.9", "conf-name": "no122-bsd-x86_64-openbsd", "variant": "no122"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "no123-bsd-x86_64-freebsd", "variant": "no123"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "no124-bsd-x86_64-netbsd", "variant": "no124"}, {"target-os": "openbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-openbsd7.9", "conf-name": "no125-bsd-x86_64-openbsd", "variant": "no125"}, {"target-os": "openbsd", "arch": "armv7", "target-triple": "armv7-unknown-openbsd7.9", "conf-name": "no125-bsd-arm-openbsd", "llvm-suffix": "-21", "extra-configure": "--with-jvm-variants=zero --with-libffi-include=$PWD/sysroot/usr/local/include --with-libffi-lib=$PWD/sysroot/usr/local/lib", "variant": "no125"}]}'
+
+  rt-build:
+    if: inputs.variant == 'runtime'
+    uses: ./.github/workflows/build-bsd.yml
+    with:
+      variant: runtime
+      targets: '{"include": [{"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-tree-x86_64-netbsd", "variant": "tree"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "rt-tree-x86_64-freebsd", "variant": "tree"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-noruntime-x86_64-netbsd", "variant": "noruntime"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "rt-noruntime-x86_64-freebsd", "variant": "noruntime"}]}'
+
+  rt-jtreg:
+    if: inputs.variant == 'runtime'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          sparse-checkout: |
+            .github
+            make/conf/github-actions.conf
+      - uses: ./.github/actions/build-jtreg
+
+  # The tests of the patches that change what the VM does and not whether it
+  # builds, with those patches (tree) and without them (noruntime).
+  rt-test:
+    needs: [rt-build, rt-jtreg]
+    if: ${{ !cancelled() && inputs.variant == 'runtime' && needs.rt-jtreg.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: netbsd, variant: tree, release: '10.1', suite: 'test/hotspot/jtreg/gc/TestAllocateHeapAt.java test/hotspot/jtreg/serviceability/sa/ClhsdbJstack.java test/hotspot/jtreg/serviceability/sa/JhsdbThreadInfoTest.java test/jdk/java/foreign/LibraryLookupTest.java test/hotspot/jtreg/runtime/os/TestMemoryAllocationLogging.java test/hotspot/jtreg/runtime/XCheckJniJsig/XCheckJSig.java test/hotspot/jtreg/runtime/Safepoint/TestAbortVMOnSafepointTimeout.java test/jdk/java/lang/ProcessBuilder/Basic.java test/jdk/java/lang/ProcessHandle/InfoTest.java test/jdk/java/io/File/GetXSpace.java'}
+          - {os: freebsd, variant: tree, release: '15.1', suite: 'test/hotspot/jtreg/gc/TestAllocateHeapAt.java test/hotspot/jtreg/serviceability/sa/ClhsdbJstack.java test/hotspot/jtreg/serviceability/sa/JhsdbThreadInfoTest.java test/jdk/java/foreign/LibraryLookupTest.java'}
+          - {os: netbsd, variant: noruntime, release: '10.1', suite: 'test/hotspot/jtreg/gc/TestAllocateHeapAt.java test/hotspot/jtreg/serviceability/sa/ClhsdbJstack.java test/hotspot/jtreg/serviceability/sa/JhsdbThreadInfoTest.java test/jdk/java/foreign/LibraryLookupTest.java test/hotspot/jtreg/runtime/os/TestMemoryAllocationLogging.java test/hotspot/jtreg/runtime/XCheckJniJsig/XCheckJSig.java test/hotspot/jtreg/runtime/Safepoint/TestAbortVMOnSafepointTimeout.java test/jdk/java/lang/ProcessBuilder/Basic.java test/jdk/java/lang/ProcessHandle/InfoTest.java test/jdk/java/io/File/GetXSpace.java'}
+          - {os: freebsd, variant: noruntime, release: '15.1', suite: 'test/hotspot/jtreg/gc/TestAllocateHeapAt.java test/hotspot/jtreg/serviceability/sa/ClhsdbJstack.java test/hotspot/jtreg/serviceability/sa/JhsdbThreadInfoTest.java test/jdk/java/foreign/LibraryLookupTest.java'}
+    uses: ./.github/workflows/need-test.yml
+    with:
+      suite: ${{ matrix.suite }}
+      variant: ${{ matrix.variant }}
+      target-os: ${{ matrix.os }}
+      platform: rt-${{ matrix.variant }}-x86_64-${{ matrix.os }}
+      release: ${{ matrix.release }}
