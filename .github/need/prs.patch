@@ -1,0 +1,1076 @@
+diff --git a/make/autoconf/basic_tools.m4 b/make/autoconf/basic_tools.m4
+index fca7eb8f49e..49758775abb 100644
+--- a/make/autoconf/basic_tools.m4
++++ b/make/autoconf/basic_tools.m4
+@@ -96,7 +96,7 @@ AC_DEFUN_ONCE([BASIC_SETUP_TOOLS],
+   UTIL_REQUIRE_PROGS(TOUCH, touch)
+   UTIL_REQUIRE_PROGS(XARGS, xargs)
+ 
+-  if test "x$OPENJDK_BUILD_OS_ENV" = "bsd.netbsd"; then
++  if test "x$OPENJDK_BUILD_OS_ENV" = "xbsd.netbsd"; then
+     # Required by NetBSD to adjust privilege protections for
+     # mapped memory pages
+     UTIL_REQUIRE_PROGS(PAXCTL, paxctl)
+diff --git a/make/autoconf/build-performance.m4 b/make/autoconf/build-performance.m4
+index 9b01fe31ece..b43714f63fc 100644
+--- a/make/autoconf/build-performance.m4
++++ b/make/autoconf/build-performance.m4
+@@ -72,8 +72,13 @@ AC_DEFUN([BPERF_CHECK_MEMORY_SIZE],
+     MEMORY_SIZE=`/usr/sbin/prtconf 2> /dev/null | grep "^Memory [[Ss]]ize" | awk '{ print [$]3 }'`
+     FOUND_MEM=yes
+   elif test -x /sbin/sysctl; then
+-    # Looks like a BSD system
+-    MEMORY_SIZE=`/sbin/sysctl -n hw.physmem`
++    # Looks like a BSD system.  NetBSD and OpenBSD wrap hw.physmem at 4 GB
++    # and keep the whole figure in hw.physmem64.  FreeBSD and DragonFly have
++    # only hw.physmem, and it is wide enough there.
++    MEMORY_SIZE=`/sbin/sysctl -n hw.physmem64 2> /dev/null`
++    if test "x$MEMORY_SIZE" = x; then
++      MEMORY_SIZE=`/sbin/sysctl -n hw.physmem`
++    fi
+     MEMORY_SIZE=`expr $MEMORY_SIZE / 1024 / 1024`
+     FOUND_MEM=yes
+     if test "x$OPENJDK_TARGET_OS_ENV" = xbsd.openbsd; then
+diff --git a/make/autoconf/buildjdk-spec.gmk.template b/make/autoconf/buildjdk-spec.gmk.template
+index 9af0238d585..855b8f14e54 100644
+--- a/make/autoconf/buildjdk-spec.gmk.template
++++ b/make/autoconf/buildjdk-spec.gmk.template
+@@ -85,6 +85,7 @@ JVM_ASFLAGS := @OPENJDK_BUILD_JVM_ASFLAGS@
+ JVM_LIBS := @OPENJDK_BUILD_JVM_LIBS@
+ 
+ FDLIBM_CFLAGS := @OPENJDK_BUILD_FDLIBM_CFLAGS@
++NO_RET_PROTECTOR_CFLAG := @OPENJDK_BUILD_NO_RET_PROTECTOR_CFLAG@
+ 
+ INTERIM_LANGTOOLS_ARGS := $(subst $(OUTPUTDIR),$(BUILDJDK_OUTPUTDIR),$(INTERIM_LANGTOOLS_ARGS))
+ 
+diff --git a/make/autoconf/flags-cflags.m4 b/make/autoconf/flags-cflags.m4
+index 0e42326a440..afa64c5fa85 100644
+--- a/make/autoconf/flags-cflags.m4
++++ b/make/autoconf/flags-cflags.m4
+@@ -462,25 +462,6 @@ AC_DEFUN([FLAGS_SETUP_CFLAGS],
+ # platform independent
+ AC_DEFUN([FLAGS_SETUP_CFLAGS_HELPER],
+ [
+-  #### OS DEFINES, these should be independent on toolchain
+-  if test "x$OPENJDK_TARGET_OS" = xlinux; then
+-    CFLAGS_OS_DEF_JVM="-DLINUX -D_FILE_OFFSET_BITS=64"
+-    CFLAGS_OS_DEF_JDK="-D_GNU_SOURCE -D_REENTRANT -D_FILE_OFFSET_BITS=64"
+-  elif test "x$OPENJDK_TARGET_OS" = xmacosx; then
+-    CFLAGS_OS_DEF_JVM="-D_ALLBSD_SOURCE -D_DARWIN_C_SOURCE -D_XOPEN_SOURCE"
+-    CFLAGS_OS_DEF_JDK="-D_ALLBSD_SOURCE -D_DARWIN_UNLIMITED_SELECT"
+-  elif test "x$OPENJDK_TARGET_OS" = xaix; then
+-    CFLAGS_OS_DEF_JVM="-DAIX -D_LARGE_FILES"
+-    CFLAGS_OS_DEF_JDK="-D_LARGE_FILES"
+-  elif test "x$OPENJDK_TARGET_OS" = xbsd; then
+-    CFLAGS_OS_DEF_JVM="-D_ALLBSD_SOURCE -D_BSDONLY_SOURCE"
+-    CFLAGS_OS_DEF_JDK="-D_ALLBSD_SOURCE -D_BSDONLY_SOURCE -D_REENTRANT"
+-  elif test "x$OPENJDK_TARGET_OS" = xwindows; then
+-    CFLAGS_OS_DEF_JVM="-D_WINDOWS -DWIN32 -D_JNI_IMPLEMENTATION_"
+-  fi
+-
+-  CFLAGS_OS_DEF_JDK="$CFLAGS_OS_DEF_JDK -D$OPENJDK_TARGET_OS_UPPERCASE"
+-
+   #### GLOBAL DEFINES
+   # Set some common defines. These works for all compilers, but assume
+   # -D is universally accepted.
+@@ -675,6 +656,34 @@ AC_DEFUN([FLAGS_SETUP_CFLAGS_HELPER],
+ # $3 - Optional prefix for compiler variables (either BUILD_ or nothing).
+ AC_DEFUN([FLAGS_SETUP_CFLAGS_CPU_DEP],
+ [
++  #### OS DEFINES, these should be independent on toolchain
++  # FLAGS_OS is the target on the first call and the build platform on the
++  # second, so this has to be recomputed rather than shared between them.
++  # Set once for the target, a cross build from Linux handed the build JDK
++  # _ALLBSD_SOURCE and no _GNU_SOURCE, and its UnixConstants came out with
++  # S_IFMT and POSIX_FADV_* unexpanded and ENOATTR undeclared.
++  CFLAGS_OS_DEF_JVM=
++  CFLAGS_OS_DEF_JDK=
++  if test "x$FLAGS_OS" = xlinux; then
++    CFLAGS_OS_DEF_JVM="-DLINUX -D_FILE_OFFSET_BITS=64"
++    CFLAGS_OS_DEF_JDK="-D_GNU_SOURCE -D_REENTRANT -D_FILE_OFFSET_BITS=64"
++  elif test "x$FLAGS_OS" = xmacosx; then
++    CFLAGS_OS_DEF_JVM="-D_ALLBSD_SOURCE -D_DARWIN_C_SOURCE -D_XOPEN_SOURCE"
++    CFLAGS_OS_DEF_JDK="-D_ALLBSD_SOURCE -D_DARWIN_UNLIMITED_SELECT"
++  elif test "x$FLAGS_OS" = xaix; then
++    CFLAGS_OS_DEF_JVM="-DAIX -D_LARGE_FILES"
++    CFLAGS_OS_DEF_JDK="-D_LARGE_FILES"
++  elif test "x$FLAGS_OS" = xbsd; then
++    CFLAGS_OS_DEF_JVM="-D_ALLBSD_SOURCE -D_BSDONLY_SOURCE"
++    CFLAGS_OS_DEF_JDK="-D_ALLBSD_SOURCE -D_BSDONLY_SOURCE -D_REENTRANT"
++  elif test "x$FLAGS_OS" = xwindows; then
++    CFLAGS_OS_DEF_JVM="-D_WINDOWS -DWIN32 -D_JNI_IMPLEMENTATION_"
++  fi
++
++  FLAGS_OS_UPPERCASE=`$ECHO $FLAGS_OS | $TR 'abcdefghijklmnopqrstuvwxyz' \
++      'ABCDEFGHIJKLMNOPQRSTUVWXYZ'`
++  CFLAGS_OS_DEF_JDK="$CFLAGS_OS_DEF_JDK -D$FLAGS_OS_UPPERCASE"
++
+   #### CPU DEFINES, these should (in theory) be independent on toolchain
+ 
+   # Setup target CPU
+@@ -951,6 +960,18 @@ AC_DEFUN([FLAGS_SETUP_CFLAGS_CPU_DEP],
+         IF_FALSE: [$2FDLIBM_CFLAGS=""])
+   fi
+   AC_SUBST($2FDLIBM_CFLAGS)
++
++  # OpenBSD's own clang inserts retguard checks, which trip over a few
++  # HotSpot files; it takes -fno-ret-protector to turn them off.  Other
++  # compilers neither insert them nor accept the flag, so probe for it
++  # rather than assume it from the target OS.
++  $2NO_RET_PROTECTOR_CFLAG=""
++  if test "x$TOOLCHAIN_TYPE" = xclang; then
++    FLAGS_COMPILER_CHECK_ARGUMENTS(ARGUMENT: [-fno-ret-protector],
++        PREFIX: $3,
++        IF_TRUE: [$2NO_RET_PROTECTOR_CFLAG=-fno-ret-protector])
++  fi
++  AC_SUBST($2NO_RET_PROTECTOR_CFLAG)
+ ])
+ 
+ AC_DEFUN_ONCE([FLAGS_SETUP_BRANCH_PROTECTION],
+diff --git a/make/autoconf/platform.m4 b/make/autoconf/platform.m4
+index fd80c50cfd4..fa4ed7b59ee 100644
+--- a/make/autoconf/platform.m4
++++ b/make/autoconf/platform.m4
+@@ -194,6 +194,11 @@ AC_DEFUN([PLATFORM_EXTRACT_VARS_FROM_OS],
+       VAR_OS=macosx
+       VAR_OS_TYPE=unix
+       ;;
++    *dragonfly*)
++      VAR_OS=bsd
++      VAR_OS_ENV=bsd.dragonfly
++      VAR_OS_TYPE=unix
++      ;;
+     *bsd*)
+       VAR_OS=bsd
+       VAR_OS_TYPE=unix
+diff --git a/make/autoconf/spec.gmk.template b/make/autoconf/spec.gmk.template
+index 69fc2d22497..add76f5b564 100644
+--- a/make/autoconf/spec.gmk.template
++++ b/make/autoconf/spec.gmk.template
+@@ -556,6 +556,7 @@ CFLAGS_JDKEXE := @CFLAGS_JDKEXE@
+ CXXFLAGS_JDKEXE := @CXXFLAGS_JDKEXE@
+ 
+ FDLIBM_CFLAGS := @FDLIBM_CFLAGS@
++NO_RET_PROTECTOR_CFLAG := @NO_RET_PROTECTOR_CFLAG@
+ JVM_CFLAGS := @JVM_CFLAGS@
+ JVM_LDFLAGS := @JVM_LDFLAGS@
+ JVM_ASFLAGS := @JVM_ASFLAGS@
+@@ -800,6 +801,7 @@ LDD := @LDD@
+ OTOOL := @OTOOL@
+ READELF := @READELF@
+ ELFCTL := @ELFCTL@
++PAXCTL := @PAXCTL@
+ EXPR := @EXPR@
+ FILE := @FILE@
+ DOT := @DOT@
+diff --git a/make/common/JdkNativeCompilation.gmk b/make/common/JdkNativeCompilation.gmk
+index 29001e09bd0..406685cf031 100644
+--- a/make/common/JdkNativeCompilation.gmk
++++ b/make/common/JdkNativeCompilation.gmk
+@@ -51,6 +51,14 @@ else ifeq ($(call isCompiler, clang), true)
+     ifeq ($(call isTargetOs, linux), true)
+       SetExecutableOrigin = \
+           -Wl,-rpath,\$(DOLLAR)ORIGIN$1 -Wl,--disable-new-dtags
++    else ifeq ($(call isTargetOs, bsd), true)
++      # DragonFly's ld.so expands $ORIGIN in an executable's rpath only when
++      # DF_ORIGIN is set, which is what -z origin sets and which the shared
++      # libraries below are already given.  Without it bin/java cannot find
++      # libjli.so beside itself:
++      #   Shared object "libjli.so" not found, required by "java"
++      SetExecutableOrigin = \
++          -Wl,-z,origin -Wl,-rpath,\$(DOLLAR)ORIGIN$1
+     else
+       SetExecutableOrigin = \
+           -Wl,-rpath,\$(DOLLAR)ORIGIN$1
+diff --git a/make/common/TestFilesCompilation.gmk b/make/common/TestFilesCompilation.gmk
+index dd02d90c537..962ea562878 100644
+--- a/make/common/TestFilesCompilation.gmk
++++ b/make/common/TestFilesCompilation.gmk
+@@ -115,7 +115,7 @@ define SetupTestFilesCompilationBody
+         DISABLED_WARNINGS_gcc := format undef unused-but-set-variable \
+             unused-const-variable unused-function unused-value \
+             unused-variable, \
+-        DISABLED_WARNINGS_clang := format-nonliteral \
++        DISABLED_WARNINGS_clang := format format-nonliteral \
+             missing-field-initializers sometimes-uninitialized undef \
+             unused-but-set-variable unused-function unused-variable, \
+         DISABLED_WARNINGS_microsoft := 4189, \
+diff --git a/make/common/native/Link.gmk b/make/common/native/Link.gmk
+index 87881b8bbdd..f192afb8b10 100644
+--- a/make/common/native/Link.gmk
++++ b/make/common/native/Link.gmk
+@@ -214,10 +214,11 @@ define CreateDynamicLibraryOrExecutable
+ 	            $$($1_OBJCOPY) --add-gnu-debuglink=$$($1_DEBUGINFO_FILES) $$($1_TARGET))
+           endif
+         endif
+-        ifeq ($(call isTargetOsEnv, bsd.netbsd), true)
+-          $(PAXCTL) +m $$@
++        ifeq ($(call isTargetOsEnv, bsd.netbsd)+$(if $(PAXCTL),true), true+true)
++	  $$(call ExecuteWithLog, $$($1_OBJECT_DIR)/$$($1_SAFE_NAME)_paxctl, \
++	      $(PAXCTL) +m $$($1_TARGET))
+         endif
+-        ifeq ($(call isTargetOsEnv, bsd.freebsd)+$$($1_TYPE), true+EXECUTABLE)
++        ifeq ($(call isTargetOsEnv, bsd.freebsd)+$(if $(ELFCTL),true)+$$($1_TYPE), true+true+EXECUTABLE)
+ 	   $$(call ExecuteWithLog, $$($1_OBJECT_DIR)/$$($1_SAFE_NAME)_elfctl, \
+ 	       $(ELFCTL) -e +wxneeded $$($1_TARGET))
+         endif
+diff --git a/make/hotspot/lib/JvmOverrideFiles.gmk b/make/hotspot/lib/JvmOverrideFiles.gmk
+index 6423a047c17..8b276a14cbf 100644
+--- a/make/hotspot/lib/JvmOverrideFiles.gmk
++++ b/make/hotspot/lib/JvmOverrideFiles.gmk
+@@ -191,8 +191,8 @@ else ifeq ($(call isTargetOs, bsd), true)
+           c1_Runtime1.cpp \
+           sharedRuntime.cpp \
+           #
+-      BUILD_LIBJVM_c1_Runtime1.cpp_CXXFLAGS := -fno-ret-protector
+-      BUILD_LIBJVM_sharedRuntime.cpp_CXXFLAGS := -fno-ret-protector
++      BUILD_LIBJVM_c1_Runtime1.cpp_CXXFLAGS := $(NO_RET_PROTECTOR_CFLAG)
++      BUILD_LIBJVM_sharedRuntime.cpp_CXXFLAGS := $(NO_RET_PROTECTOR_CFLAG)
+     endif
+   endif
+ 
+diff --git a/make/modules/java.desktop/lib/ClientLibraries.gmk b/make/modules/java.desktop/lib/ClientLibraries.gmk
+index d11f6fb90c9..d63ed2c9625 100644
+--- a/make/modules/java.desktop/lib/ClientLibraries.gmk
++++ b/make/modules/java.desktop/lib/ClientLibraries.gmk
+@@ -89,7 +89,7 @@ $(eval $(call SetupJdkLibrary, BUILD_LIBLCMS, \
+     HEADERS_FROM_SRC := $(LIBLCMS_HEADERS_FROM_SRC), \
+     DISABLED_WARNINGS_gcc := format-nonliteral stringop-truncation \
+         unused-variable, \
+-    DISABLED_WARNINGS_clang := format-nonliteral, \
++    DISABLED_WARNINGS_clang := format-nonliteral char-subscripts, \
+     JDK_LIBS := libawt java.base:libjava, \
+     LIBS_unix := $(LCMS_LIBS) $(LIBM), \
+ ))
+diff --git a/src/hotspot/os/bsd/decoder_bsd.cpp b/src/hotspot/os/bsd/decoder_bsd.cpp
+index 36536f642cd..5caca199efb 100644
+--- a/src/hotspot/os/bsd/decoder_bsd.cpp
++++ b/src/hotspot/os/bsd/decoder_bsd.cpp
+@@ -49,9 +49,12 @@ bool ElfDecoder::demangle(const char* symbol, char *buf, int buflen) {
+   // __cxa_demangle will return a pointer and a status of 0 regardless
+   // of whether we pass in a mangled name or not, but it will barf out
+   // a meaningless string if the symbol is not mangled. So we only pass
+-  // mangled names on to __cxa_demangle.
++  // mangled names on to __cxa_demangle.  Only an Itanium mangled name
++  // starts _Z; testing the two characters with && let thread_start and
++  // every other C symbol through, and FreeBSD's demangler answers those
++  // with "operator->", "char" and the like.
+   auto symlen = strlen(symbol);
+-  if (symlen < 2 || (symbol[0] != '_' && symbol[1] != 'Z')) {
++  if (symlen < 2 || (symbol[0] != '_' || symbol[1] != 'Z')) {
+     return false;
+   }
+ 
+diff --git a/src/hotspot/os/bsd/osThread_bsd.cpp b/src/hotspot/os/bsd/osThread_bsd.cpp
+index 5ef0423af13..3f28a958bf5 100644
+--- a/src/hotspot/os/bsd/osThread_bsd.cpp
++++ b/src/hotspot/os/bsd/osThread_bsd.cpp
+@@ -24,6 +24,7 @@
+ 
+ #include "memory/allocation.hpp"
+ #include "runtime/mutex.hpp"
++#include "runtime/os.hpp"
+ #include "runtime/osThread.hpp"
+ 
+ #include <signal.h>
+@@ -55,6 +56,13 @@ void OSThread::set_unique_thread_id() {
+   mach_port_deallocate(mach_task_self(), mach_thread_port);
+ 
+   _unique_thread_id = m_ident_info.thread_id;
++#else
++  // The other BSDs have no second identifier to correlate: the kernel's own
++  // id is the one ptrace(2) and the core file's per-thread notes use, and it
++  // is what os::current_thread_id() answers with.  Leaving this at 0 asked
++  // the agent for thread 0's registers for every thread, so a thread running
++  // Java code came out with no frames at all.
++  _unique_thread_id = (uint64_t)os::current_thread_id();
+ #endif
+ }
+ 
+diff --git a/src/hotspot/os/bsd/os_bsd.cpp b/src/hotspot/os/bsd/os_bsd.cpp
+index f64dbb348b0..443d6cfd0cc 100644
+--- a/src/hotspot/os/bsd/os_bsd.cpp
++++ b/src/hotspot/os/bsd/os_bsd.cpp
+@@ -1045,7 +1045,7 @@ pid_t os::Bsd::gettid() {
+ 
+ // Returns the uid of a process or -1 on error.
+ uid_t os::Bsd::get_process_uid(pid_t pid) {
+-  struct kinfo_proc kp;
++  struct KINFO_PROC_T kp;
+   size_t size = sizeof kp;
+   if (bsd_get_procinfo(pid, &kp, &size) == 0) {
+     if (size > 0 && kp.KI_PID == pid) {
+@@ -1285,6 +1285,22 @@ bool os::dll_address_to_library_name(address addr, char* buf,
+ // in case of error it checks if .dll/.so was built for the
+ // same architecture as Hotspot is running on
+ 
++#if defined(__DragonFly__) || defined(__NetBSD__)
++// The run-time linker lets go of its lock while it runs an object's fini
++// functions in dlclose(), and a dlopen() or dlclose() of the same object on
++// another thread gets in.  On DragonFly, dlclose() then unloads the object
++// on the strength of a reference count it read before, and the process
++// stops in
++//   ld-elf.so.2: assert failed: .../libexec/rtld-elf/rtld.c:4345
++// which is unload_object()'s assert(root->refcount == 0).  NetBSD's
++// ld.elf_so says as much in _rtld_call_fini_functions() -- "XXX This can
++// race against a concurrent dlclose()" -- and there the process dies of
++// SIGSEGV.  Both are java/foreign/LibraryLookupTest in tier1, in
++// testLoadLibraryShared, which loads and unloads one library from several
++// threads.  Keep the VM's own dlopen and dlclose calls from overlapping.
++static pthread_mutex_t bsd_dl_lock = PTHREAD_MUTEX_INITIALIZER;
++#endif
++
+ static void *dlopen_helper(const char *filename, char *ebuf, int ebuflen) {
+   bool ieee_handling = IEEE_subnormal_handling_OK();
+   if (!ieee_handling) {
+@@ -1316,7 +1332,31 @@ static void *dlopen_helper(const char *filename, char *ebuf, int ebuflen) {
+ 
+   void* result;
+   JFR_ONLY(NativeLibraryLoadEvent load_event(filename, &result);)
++#ifdef __DragonFly__
++  // DragonFly's run-time linker maps a file and reads its ELF header without
++  // checking the file is that long, so dlopen() of an empty or truncated
++  // file faults in ld-elf.so itself -- SIGSEGV (SEGV_ACCERR) at the mapped
++  // page, which takes the VM down (runtime/8010389/VMThreadDlopen loads an
++  // empty libbroken.so and expects an UnsatisfiedLinkError).  Refuse such a
++  // file here, as dlopen does elsewhere.
++  struct stat st;
++  if (::stat(filename, &st) == 0 && S_ISREG(st.st_mode) &&
++      st.st_size < (off_t) sizeof(Elf64_Ehdr)) {
++    if (ebuf != nullptr && ebuflen > 0) {
++      os::snprintf_checked(ebuf, ebuflen, "%s: file too short", filename);
++    }
++    log_info(os)("shared library load of %s failed, file too short", filename);
++    result = nullptr;  // the JFR event above reads it when it goes
++    return nullptr;
++  }
++#endif
++#if defined(__DragonFly__) || defined(__NetBSD__)
++  pthread_mutex_lock(&bsd_dl_lock);
++#endif
+   result = ::dlopen(filename, RTLD_LAZY);
++#if defined(__DragonFly__) || defined(__NetBSD__)
++  pthread_mutex_unlock(&bsd_dl_lock);
++#endif
+   if (result == nullptr) {
+     const char* error_report = ::dlerror();
+     if (error_report == nullptr) {
+@@ -1963,6 +2003,11 @@ size_t os::vm_min_address() {
+   // On MacOS, the lowest 4G are denied to the application (see "PAGEZERO" resp.
+   // -pagezero_size linker option).
+   return 4 * G;
++#elif defined(__NetBSD__)
++  // NetBSD's VM_MIN_ADDRESS is cast to vaddr_t, which <sys/types.h> keeps
++  // for the kernel and _KERNTYPES; it is 0 on every port in any case.
++  assert(is_aligned(_vm_min_address_default, os::vm_allocation_granularity()), "Sanity");
++  return _vm_min_address_default;
+ #else
+   assert(is_aligned(_vm_min_address_default, os::vm_allocation_granularity()), "Sanity");
+   assert(is_aligned(VM_MIN_ADDRESS, os::vm_allocation_granularity()), "Sanity");
+@@ -2844,7 +2889,13 @@ bool os::pd_dll_unload(void* libhandle, char* ebuf, int ebuflen) {
+     ebuf[ebuflen - 1] = '\0';
+   }
+ 
++#if defined(__DragonFly__) || defined(__NetBSD__)
++  pthread_mutex_lock(&bsd_dl_lock);
++#endif
+   bool res = (0 == ::dlclose(libhandle));
++#if defined(__DragonFly__) || defined(__NetBSD__)
++  pthread_mutex_unlock(&bsd_dl_lock);
++#endif
+   if (!res) {
+     // error analysis when dlopen fails
+     const char* error_report = ::dlerror();
+diff --git a/src/hotspot/os/bsd/os_perf_bsd.cpp b/src/hotspot/os/bsd/os_perf_bsd.cpp
+index 12132396529..c1ada049adf 100644
+--- a/src/hotspot/os/bsd/os_perf_bsd.cpp
++++ b/src/hotspot/os/bsd/os_perf_bsd.cpp
+@@ -33,7 +33,10 @@
+   #include <mach/mach.h>
+   #include <mach/task_info.h>
+ #else
+-# if !defined(__NetBSD__)
++# if !defined(__NetBSD__) && !defined(__OpenBSD__)
++  // kinfo_proc lives here on FreeBSD.  OpenBSD declares it in sysctl.h,
++  // and its sys/user.h drags in machine/pcb.h, whose struct frame on arm
++  // collides with HotSpot's class frame.
+   #include <sys/user.h>
+ # endif
+   #include <sys/sched.h>
+diff --git a/src/hotspot/os/posix/gc/z/zVirtualMemoryManager_posix.cpp b/src/hotspot/os/posix/gc/z/zVirtualMemoryManager_posix.cpp
+index 89bde0557ec..1ed0f90d667 100644
+--- a/src/hotspot/os/posix/gc/z/zVirtualMemoryManager_posix.cpp
++++ b/src/hotspot/os/posix/gc/z/zVirtualMemoryManager_posix.cpp
+@@ -30,6 +30,12 @@
+ 
+ #include <sys/mman.h>
+ 
++#ifndef MAP_NORESERVE
++  // FreeBSD never implemented it and dropped the name in 11; its
++  // <sys/mman.h> keeps the bit as MAP_RESERVED0040.
++  #define MAP_NORESERVE 0
++#endif
++
+ void ZVirtualMemoryReserver::pd_register_callbacks(ZVirtualMemoryRegistry* registry) {
+   // Does nothing
+ }
+diff --git a/src/hotspot/os/posix/os_posix.cpp b/src/hotspot/os/posix/os_posix.cpp
+index d7e52d8ffcb..e41d5492304 100644
+--- a/src/hotspot/os/posix/os_posix.cpp
++++ b/src/hotspot/os/posix/os_posix.cpp
+@@ -446,6 +446,17 @@ static int util_posix_fallocate(int fd, off_t offset, off_t len) {
+     return ftruncate(fd, offset + len);
+   }
+   return 0;
++#elif defined(_BSDONLY_SOURCE)
++  // NetBSD and FreeBSD answer EOPNOTSUPP for a file system that cannot
++  // preallocate -- FFS is one -- rather than filling the range in
++  // themselves the way glibc does.  ftruncate still gives a file of the
++  // right size; what is lost is the guarantee that the space is there,
++  // which is the same trade macOS makes above when F_PREALLOCATE fails.
++  int ret = posix_fallocate(fd, offset, len);
++  if (ret == EOPNOTSUPP || ret == EINVAL || ret == ENODEV) {
++    return ftruncate(fd, offset + len) == 0 ? 0 : errno;
++  }
++  return ret;
+ #else
+   return posix_fallocate(fd, offset, len);
+ #endif
+@@ -1032,6 +1043,19 @@ void os::infinite_sleep() {
+ void os::naked_short_nanosleep(jlong ns) {
+   struct timespec req;
+   assert(ns > -1 && ns < NANOUNITS, "Un-interruptable sleep, short time use only");
++#if defined(__NetBSD__)
++  // NetBSD sleeps in whole clock ticks, 10ms at the usual hz of 100,
++  // so the 10us that SafepointSynchronize and the handshake code back
++  // off by in their first millisecond take a thousand times as long.
++  // Below a millisecond, yield until the time is up.
++  if (ns < NANOSECS_PER_MILLISEC) {
++    const jlong deadline = os::javaTimeNanos() + ns;
++    do {
++      ::sched_yield();
++    } while (os::javaTimeNanos() < deadline);
++    return;
++  }
++#endif
+   req.tv_sec = 0;
+   req.tv_nsec = ns;
+   ::nanosleep(&req, nullptr);
+diff --git a/src/hotspot/os/posix/signals_posix.cpp b/src/hotspot/os/posix/signals_posix.cpp
+index c8045ac98a3..a89a7d70352 100644
+--- a/src/hotspot/os/posix/signals_posix.cpp
++++ b/src/hotspot/os/posix/signals_posix.cpp
+@@ -808,8 +808,11 @@ static bool check_signal_handler(int sig) {
+   static os_sigaction_t os_sigaction = nullptr;
+   if (os_sigaction == nullptr) {
+     // only trust the default sigaction, in case it has been interposed
++    // NetBSD's <signal.h> binds sigaction to __sigaction_siginfo; the
++    // symbol still called "sigaction" in libc is the old ABI's entry point
++    // and answers with SIGSYS.
+ #if defined(__NetBSD__)
+-  #define SIGACTION_NAME "__sigaction14"
++  #define SIGACTION_NAME "__sigaction_siginfo"
+ #else
+   #define SIGACTION_NAME "sigaction"
+ #endif
+diff --git a/src/hotspot/os_cpu/bsd_aarch64/vm_version_bsd_aarch64.cpp b/src/hotspot/os_cpu/bsd_aarch64/vm_version_bsd_aarch64.cpp
+index d3a9739c0f1..4038925690e 100644
+--- a/src/hotspot/os_cpu/bsd_aarch64/vm_version_bsd_aarch64.cpp
++++ b/src/hotspot/os_cpu/bsd_aarch64/vm_version_bsd_aarch64.cpp
+@@ -24,6 +24,7 @@
+  *
+  */
+ 
++#include "register_aarch64.hpp"
+ #include "runtime/java.hpp"
+ #include "runtime/os.hpp"
+ #include "vm_version_aarch64.hpp"
+@@ -149,23 +150,35 @@ bool VM_Version::is_cpu_emulated() {
+ #if defined (__FreeBSD__) || defined (__OpenBSD__)
+ #include <sys/auxv.h>
+ #endif
++#ifdef __NetBSD__
++#include <sys/sysctl.h>
++#endif
+ 
+ #define	CPU_IMPL(midr)	(((midr) >> 24) & 0xff)
+ #define	CPU_PART(midr)	(((midr) >> 4) & 0xfff)
+ #define	CPU_VAR(midr)	(((midr) >> 20) & 0xf)
+ #define	CPU_REV(midr)	(((midr) >> 0) & 0xf)
+ 
+-// XXX: FreeBSD 15+ has sysarch(2) w/ARM64_GET_SVE_VL but the man page
+-// says not to call sysarch(2) directly. A libsys function is not yet
+-// available. When it does become available FreeBSD can call it instead
+-// of using the minimum (128 bits/16 bytes) in the following two functions.
+-
++// FreeBSD runs every thread at the kernel's largest SVE vector length --
++// sve_init() in sys/arm64/arm64/vfp.c sets ZCR_EL1 to ZCR_LEN_MASK -- and
++// offers no way to shorten it, so answer with the length RDVL reads.
++// Claiming the 16-byte minimum left C2's ptrue-governed code working on
++// lanes it did not know were there.  These are only reached once HWCAP_SVE
++// is set; OpenBSD gives userland no SVE, and keeps the minimum.
+ int VM_Version::get_current_sve_vector_length() {
++#ifdef __FreeBSD__
++  uint64_t vl;
++  __asm__ volatile(".arch_extension sve\n\trdvl %0, #1\n\t.arch_extension nosve"
++                   : "=r"(vl));
++  return (int)vl;
++#else
+   return FloatRegister::sve_vl_min;
++#endif
+ }
+ 
++// The length cannot be changed; report the one in force.
+ int VM_Version::set_and_get_current_sve_vector_length(int length) {
+-  return FloatRegister::sve_vl_min;
++  return get_current_sve_vector_length();
+ }
+ 
+ #ifdef __OpenBSD__
+@@ -555,6 +568,98 @@ void VM_Version::get_os_cpu_info() {
+     lookup_cpu(_cpu, _model, _variant, _revision);
+   }
+ #endif // __FreeBSD__
++#elif defined(__NetBSD__)
++  // NetBSD has neither <sys/auxv.h> nor AT_HWCAP, and traps an MRS of the
++  // EL1 identification registers, but hands every CPU's copy of them over
++  // through sysctl machdep.cpuN.cpu_id.  A feature is reported only when
++  // every CPU has it, since a thread may run on any of them.
++  size_t len;
++  int mib[] = { CTL_HW, HW_NCPU };
++  int ncpu;
++  struct aarch64_sysctl_cpu_id id;
++  char path[32];
++  int num_fp = 0;
++  int num_asimd = 0;
++  int num_aes = 0;
++  int num_pmull = 0;
++  int num_sha1 = 0;
++  int num_sha2 = 0;
++  int num_crc32 = 0;
++  int num_lse = 0;
++  int num_dcpop = 0;
++  int num_sha3 = 0;
++  int num_sha512 = 0;
++  int num_sve = 0;
++  int num_paca = 0;
++  len = sizeof(ncpu);
++  if (sysctl(mib, 2, &ncpu, &len, nullptr, 0) < 0) {
++    return;
++  }
++  for (int curcpu = 0; curcpu < ncpu; curcpu++) {
++    len = sizeof(id);
++    os::snprintf_checked(path, sizeof(path), "machdep.cpu%d.cpu_id", curcpu);
++    if (sysctlbyname(path, &id, &len, nullptr, 0) < 0) {
++      continue;
++    }
++
++    if (__SHIFTOUT(id.ac_aa64pfr0, ID_AA64PFR0_EL1_FP) == ID_AA64PFR0_EL1_FP_IMPL)
++      num_fp++;
++    if (__SHIFTOUT(id.ac_aa64pfr0, ID_AA64PFR0_EL1_ADVSIMD) == ID_AA64PFR0_EL1_ADV_SIMD_IMPL)
++      num_asimd++;
++    if (__SHIFTOUT(id.ac_aa64isar0, ID_AA64ISAR0_EL1_AES) >= ID_AA64ISAR0_EL1_AES_AES)
++      num_aes++;
++    if (__SHIFTOUT(id.ac_aa64isar0, ID_AA64ISAR0_EL1_AES) >= ID_AA64ISAR0_EL1_AES_PMUL)
++      num_pmull++;
++    if (__SHIFTOUT(id.ac_aa64isar0, ID_AA64ISAR0_EL1_SHA1) >= ID_AA64ISAR0_EL1_SHA1_SHA1CPMHSU)
++      num_sha1++;
++    if (__SHIFTOUT(id.ac_aa64isar0, ID_AA64ISAR0_EL1_SHA2) >= ID_AA64ISAR0_EL1_SHA2_SHA256HSU)
++      num_sha2++;
++    if (__SHIFTOUT(id.ac_aa64isar0, ID_AA64ISAR0_EL1_CRC32) >= ID_AA64ISAR0_EL1_CRC32_CRC32X)
++      num_crc32++;
++#if defined(ID_AA64ISAR0_EL1_ATOMIC_SWP)
++    if (__SHIFTOUT(id.ac_aa64isar0, ID_AA64ISAR0_EL1_ATOMIC) >= ID_AA64ISAR0_EL1_ATOMIC_SWP)
++      num_lse++;
++#endif
++#if defined(ID_AA64ISAR1_EL1_DPB_CVAP)
++    if (__SHIFTOUT(id.ac_aa64isar1, ID_AA64ISAR1_EL1_DPB) >= ID_AA64ISAR1_EL1_DPB_CVAP)
++      num_dcpop++;
++#endif
++#if defined(ID_AA64ISAR0_EL1_SHA3_EOR3)
++    if (__SHIFTOUT(id.ac_aa64isar0, ID_AA64ISAR0_EL1_SHA3) >= ID_AA64ISAR0_EL1_SHA3_EOR3)
++      num_sha3++;
++#endif
++#if defined(ID_AA64ISAR0_EL1_SHA2_SHA512HSU)
++    if (__SHIFTOUT(id.ac_aa64isar0, ID_AA64ISAR0_EL1_SHA2) >= ID_AA64ISAR0_EL1_SHA2_SHA512HSU)
++      num_sha512++;
++#endif
++#if defined(ID_AA64PFR0_EL1_SVE_IMPL)
++    if (__SHIFTOUT(id.ac_aa64pfr0, ID_AA64PFR0_EL1_SVE) >= ID_AA64PFR0_EL1_SVE_IMPL)
++      num_sve++;
++#endif
++#if defined(ID_AA64ISAR1_EL1_APA_QARMA) && defined(ID_AA64ISAR1_EL1_API_SUPPORTED)
++    if (__SHIFTOUT(id.ac_aa64isar1, ID_AA64ISAR1_EL1_APA) >= ID_AA64ISAR1_EL1_APA_QARMA ||
++        __SHIFTOUT(id.ac_aa64isar1, ID_AA64ISAR1_EL1_API) >= ID_AA64ISAR1_EL1_API_SUPPORTED)
++      num_paca++;
++#endif
++  }
++  if (num_fp == ncpu)     set_feature(CPU_FP);
++  if (num_asimd == ncpu)  set_feature(CPU_ASIMD);
++  if (num_aes == ncpu)    set_feature(CPU_AES);
++  if (num_pmull == ncpu)  set_feature(CPU_PMULL);
++  if (num_sha1 == ncpu)   set_feature(CPU_SHA1);
++  if (num_sha2 == ncpu)   set_feature(CPU_SHA2);
++  if (num_crc32 == ncpu)  set_feature(CPU_CRC32);
++  if (num_lse == ncpu)    set_feature(CPU_LSE);
++  if (num_dcpop == ncpu)  set_feature(CPU_DCPOP);
++  if (num_sha3 == ncpu)   set_feature(CPU_SHA3);
++  if (num_sha512 == ncpu) set_feature(CPU_SHA512);
++  if (num_sve == ncpu)    set_feature(CPU_SVE);
++  if (num_paca == ncpu)   set_feature(CPU_PACA);
++
++  _cpu = CPU_IMPL(id.ac_midr);
++  _model = CPU_PART(id.ac_midr);
++  _variant = CPU_VAR(id.ac_midr);
++  _revision = CPU_REV(id.ac_midr);
+ #endif // __FreeBSD__ || __OpenBSD__
+ 
+   /*
+diff --git a/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp b/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp
+index 84c8230c641..0bc97f6396d 100644
+--- a/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp
++++ b/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp
+@@ -89,7 +89,7 @@
+ #define SPELL_REG_FP "rbp"
+ #define REG_BCP context_r13
+ 
+-#ifdef __FreeBSD__
++#if defined(__FreeBSD__) || defined(__DragonFly__)
+ # define context_trapno uc_mcontext.mc_trapno
+ # define context_pc uc_mcontext.mc_rip
+ # define context_sp uc_mcontext.mc_rsp
+@@ -420,6 +420,13 @@ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
+       // Catching SIGBUS here prevents the implicit SIGBUS null check below from
+       // being called, so only do so if the implicit null check is not necessary.
+       } else if (sig == SIGBUS && !MacroAssembler::uses_implicit_null_check(info->si_addr)) {
++#elif defined(__DragonFly__)
++      // DragonFly's trap() turns every user page fault into SIGSEGV, so a
++      // read past the end of a truncated mapped file arrives as
++      // SIGSEGV/SEGV_ACCERR, never SIGBUS.  The protected page of an
++      // implicit null check gives SEGV_ACCERR too; leave that one alone.
++      } else if ((sig == SIGBUS || (sig == SIGSEGV && info->si_code == SEGV_ACCERR)) &&
++                 !MacroAssembler::uses_implicit_null_check(info->si_addr)) {
+ #else
+       } else if (sig == SIGBUS /* && info->si_code == BUS_OBJERR */) {
+ #endif
+@@ -475,7 +482,11 @@ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
+       }
+     } else if ((thread->thread_state() == _thread_in_vm ||
+                 thread->thread_state() == _thread_in_native) &&
++#ifdef __DragonFly__
++               (sig == SIGBUS || (sig == SIGSEGV && info->si_code == SEGV_ACCERR)) &&
++#else
+                sig == SIGBUS && /* info->si_code == BUS_OBJERR && */
++#endif
+                thread->doing_unsafe_access()) {
+         address next_pc = Assembler::locate_next_instruction(pc);
+         if (UnsafeMemoryAccess::contains_pc(pc)) {
+diff --git a/src/hotspot/os_cpu/bsd_zero/atomicAccess_bsd_zero.hpp b/src/hotspot/os_cpu/bsd_zero/atomicAccess_bsd_zero.hpp
+index ef2a12f143d..ef9a581b744 100644
+--- a/src/hotspot/os_cpu/bsd_zero/atomicAccess_bsd_zero.hpp
++++ b/src/hotspot/os_cpu/bsd_zero/atomicAccess_bsd_zero.hpp
+@@ -30,6 +30,24 @@
+ 
+ // Implementation of class AtomicAccess
+ 
++// The 8-byte operations below go through an 8-byte aligned view of their
++// operand.  The i386 ABI aligns a 64-bit integer to four bytes, so without
++// it clang cannot assume a naturally aligned operand and turns every one of
++// them into a call to __atomic_*_8 -- which nothing on the NetBSD link line
++// provides -- and warns that it did (-Watomic-alignment).  With it, clang
++// emits lock cmpxchg8b, which is atomic at any alignment, as gcc does
++// without being told.  Where the ABI already aligns them to eight, as on
++// 32-bit arm and on every 64-bit machine, this changes nothing.
++template<typename T>
++struct BsdZeroAligned8 {
++  typedef T type __attribute__((aligned(8)));
++};
++
++template<typename T>
++inline typename BsdZeroAligned8<T>::type volatile* bsd_zero_aligned8(T volatile* p) {
++  return reinterpret_cast<typename BsdZeroAligned8<T>::type volatile*>(p);
++}
++
+ template<size_t byte_size>
+ struct AtomicAccess::PlatformAdd {
+   template<typename D, typename I>
+@@ -60,7 +78,7 @@ inline D AtomicAccess::PlatformAdd<8>::add_then_fetch(D volatile* dest, I add_va
+   static_assert(8 == sizeof(I));
+   static_assert(8 == sizeof(D));
+ 
+-  D res = __atomic_add_fetch(dest, add_value, __ATOMIC_RELEASE);
++  D res = __atomic_add_fetch(bsd_zero_aligned8(dest), add_value, __ATOMIC_RELEASE);
+   FULL_MEM_BARRIER;
+   return res;
+ }
+@@ -87,7 +105,7 @@ inline T AtomicAccess::PlatformXchg<8>::operator()(T volatile* dest,
+                                                    atomic_memory_order order) const {
+   static_assert(8 == sizeof(T));
+   FULL_MEM_BARRIER;
+-  T result = __atomic_exchange_n(dest, exchange_value, __ATOMIC_RELAXED);
++  T result = __atomic_exchange_n(bsd_zero_aligned8(dest), exchange_value, __ATOMIC_RELAXED);
+   FULL_MEM_BARRIER;
+   return result;
+ }
+@@ -121,7 +139,7 @@ inline T AtomicAccess::PlatformCmpxchg<8>::operator()(T volatile* dest,
+ 
+   T value = compare_value;
+   FULL_MEM_BARRIER;
+-  __atomic_compare_exchange(dest, &value, &exchange_value, /*weak*/false,
++  __atomic_compare_exchange(bsd_zero_aligned8(dest), &value, &exchange_value, /*weak*/false,
+                             __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+   FULL_MEM_BARRIER;
+   return value;
+@@ -132,7 +150,7 @@ template<typename T>
+ inline T AtomicAccess::PlatformLoad<8>::operator()(T const volatile* src) const {
+   static_assert(8 == sizeof(T));
+   T dest;
+-  __atomic_load(const_cast<T*>(src), &dest, __ATOMIC_RELAXED);
++  __atomic_load(bsd_zero_aligned8(const_cast<T*>(src)), &dest, __ATOMIC_RELAXED);
+   return dest;
+ }
+ 
+@@ -141,7 +159,7 @@ template<typename T>
+ inline void AtomicAccess::PlatformStore<8>::operator()(T volatile* dest,
+                                                        T store_value) const {
+   static_assert(8 == sizeof(T));
+-  __atomic_store(dest, &store_value, __ATOMIC_RELAXED);
++  __atomic_store(bsd_zero_aligned8(dest), &store_value, __ATOMIC_RELAXED);
+ }
+ 
+ #endif // OS_CPU_BSD_ZERO_ATOMICACCESS_BSD_ZERO_HPP
+diff --git a/src/hotspot/share/utilities/globalDefinitions_gcc.hpp b/src/hotspot/share/utilities/globalDefinitions_gcc.hpp
+index 8c5c5e20bc9..1fd9a6d04eb 100644
+--- a/src/hotspot/share/utilities/globalDefinitions_gcc.hpp
++++ b/src/hotspot/share/utilities/globalDefinitions_gcc.hpp
+@@ -35,6 +35,14 @@
+ 
+ #ifndef _BSDONLY_SOURCE
+ #include <alloca.h>
++#else
++// NetBSD's <stdlib.h> only prototypes alloca() for gcc and clang, so the
++// call is emitted against the libc symbol -- which allocates on the frame
++// that is about to be popped.  glibc's <alloca.h> and the other BSDs use
++// the builtin; say so where the header does not.
++#ifndef alloca
++#define alloca(size) __builtin_alloca(size)
++#endif
+ #endif
+ #include <ctype.h>
+ #include <dlfcn.h>
+diff --git a/src/hotspot/share/utilities/macros.hpp b/src/hotspot/share/utilities/macros.hpp
+index 09b67a131b7..0ec45b1cad7 100644
+--- a/src/hotspot/share/utilities/macros.hpp
++++ b/src/hotspot/share/utilities/macros.hpp
+@@ -394,7 +394,8 @@
+ #define NOT_WINDOWS(code) code
+ #endif
+ 
+-#if defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__APPLE__)
++#if defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || \
++    defined(__DragonFly__) || defined(__APPLE__)
+ #ifndef BSD
+ #define BSD
+ #endif // BSD defined in <sys/param.h>
+diff --git a/src/java.base/bsd/native/libjava/ProcessHandleImpl_bsd.c b/src/java.base/bsd/native/libjava/ProcessHandleImpl_bsd.c
+index 47632f1986b..1464908c4ed 100644
+--- a/src/java.base/bsd/native/libjava/ProcessHandleImpl_bsd.c
++++ b/src/java.base/bsd/native/libjava/ProcessHandleImpl_bsd.c
+@@ -197,7 +197,7 @@ jint os_getChildren(JNIEnv *env, jlong jpid, jlongArray jarray,
+                     }
+                     if (stimes != NULL) {
+                         // Store the process start time
+-                        jlong startTime = kp->KI_START_SEC * 1000 +
++                        jlong startTime = (jlong) kp->KI_START_SEC * 1000 +
+                                           kp->KI_START_USEC / 1000;
+                         stimes[count] = startTime;
+                     }
+@@ -265,8 +265,10 @@ pid_t os_getParentPidAndTimings(JNIEnv *env, pid_t jpid,
+         return -1;
+     }
+     if (bufSize > 0 && kp.KI_PID == pid) {
+-        *startTime = (jlong) (kp.KI_START_SEC * 1000 +
+-                              kp.KI_START_USEC / 1000);
++        // The seconds are a 32-bit unsigned field on NetBSD, so widen
++        // them before scaling, or the milliseconds wrap every 49.7 days.
++        *startTime = (jlong) kp.KI_START_SEC * 1000 +
++                     kp.KI_START_USEC / 1000;
+         ppid = kp.KI_PPID;
+     }
+ 
+diff --git a/src/java.base/unix/native/libjsig/jsig.c b/src/java.base/unix/native/libjsig/jsig.c
+index 5dfc56208c1..c25640093dd 100644
+--- a/src/java.base/unix/native/libjsig/jsig.c
++++ b/src/java.base/unix/native/libjsig/jsig.c
+@@ -207,10 +207,24 @@ JNIEXPORT sa_handler_t sigset(int sig, sa_handler_t disp) {
+ #endif
+ }
+ 
++/*
++ * NetBSD's <signal.h> renames sigaction to __sigaction_siginfo, so that is
++ * the symbol callers are bound to and the one this library has to define and
++ * to look up.  The symbol still called "sigaction" in libc is the old ABI's
++ * entry point and answers with SIGSYS.
++ */
++#ifdef __NetBSD__
++#define JSIG_SIGACTION_SYMBOL "__sigaction_siginfo"
++#define JSIG_SIGACTION_NAME   __sigaction_siginfo
++#else
++#define JSIG_SIGACTION_SYMBOL "sigaction"
++#define JSIG_SIGACTION_NAME   sigaction
++#endif
++
+ static int call_os_sigaction(int sig, const struct sigaction  *act,
+                              struct sigaction *oact) {
+   if (os_sigaction == NULL) {
+-    os_sigaction = (sigaction_t)dlsym(RTLD_NEXT, "sigaction");
++    os_sigaction = (sigaction_t)dlsym(RTLD_NEXT, JSIG_SIGACTION_SYMBOL);
+     if (os_sigaction == NULL) {
+       printf("%s\n", dlerror());
+       exit(0);
+@@ -219,7 +233,7 @@ static int call_os_sigaction(int sig, const struct sigaction  *act,
+   return (*os_sigaction)(sig, act, oact);
+ }
+ 
+-JNIEXPORT int sigaction(int sig, const struct sigaction *act, struct sigaction *oact) {
++JNIEXPORT int JSIG_SIGACTION_NAME(int sig, const struct sigaction *act, struct sigaction *oact) {
+   int res;
+   bool sigused;
+   struct sigaction oldAct;
+diff --git a/src/java.desktop/share/native/libawt/java2d/loops/GraphicsPrimitiveMgr.h b/src/java.desktop/share/native/libawt/java2d/loops/GraphicsPrimitiveMgr.h
+index c3a42eee539..f1af5e2f28b 100644
+--- a/src/java.desktop/share/native/libawt/java2d/loops/GraphicsPrimitiveMgr.h
++++ b/src/java.desktop/share/native/libawt/java2d/loops/GraphicsPrimitiveMgr.h
+@@ -26,6 +26,10 @@
+ #ifndef GraphicsPrimitiveMgr_h_Included
+ #define GraphicsPrimitiveMgr_h_Included
+ 
++// PtrAddBytes below casts through intptr_t, and nothing here declares it:
++// on OpenBSD no other header in this chain pulls in <stdint.h>.
++#include <stdint.h>
++
+ #ifdef __cplusplus
+ extern "C" {
+ #endif
+diff --git a/src/jdk.attach/bsd/native/libattach/VirtualMachineImpl.c b/src/jdk.attach/bsd/native/libattach/VirtualMachineImpl.c
+index f7615ef89dc..a160ad51b7c 100644
+--- a/src/jdk.attach/bsd/native/libattach/VirtualMachineImpl.c
++++ b/src/jdk.attach/bsd/native/libattach/VirtualMachineImpl.c
+@@ -31,7 +31,9 @@
+ #include <sys/sysctl.h>
+ #include <sys/types.h>
+ #include <sys/un.h>
++#ifndef __NetBSD__
+ #include <sys/user.h>
++#endif
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <signal.h>
+diff --git a/src/jdk.internal.ed/share/classes/jdk/internal/editor/external/ExternalEditor.java b/src/jdk.internal.ed/share/classes/jdk/internal/editor/external/ExternalEditor.java
+index 4556bd8d787..e4277835ee9 100644
+--- a/src/jdk.internal.ed/share/classes/jdk/internal/editor/external/ExternalEditor.java
++++ b/src/jdk.internal.ed/share/classes/jdk/internal/editor/external/ExternalEditor.java
+@@ -198,6 +198,13 @@ private void saveFile() {
+     }
+ 
+     private void deleteDirectory() {
++        if (dir == null) {
++            // setupWatch() failed before it got as far as creating one.  The
++            // failure is on its way out of edit(); walking a null path here
++            // replaces it with a NullPointerException that says nothing about
++            // what actually went wrong.
++            return;
++        }
+         try {
+             Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
+                 @Override
+diff --git a/src/jdk.jdwp.agent/share/native/libdt_socket/socketTransport.c b/src/jdk.jdwp.agent/share/native/libdt_socket/socketTransport.c
+index f3d440955cc..8119ef7aa1e 100644
+--- a/src/jdk.jdwp.agent/share/native/libdt_socket/socketTransport.c
++++ b/src/jdk.jdwp.agent/share/native/libdt_socket/socketTransport.c
+@@ -42,6 +42,19 @@
+  #include <net/if.h>
+ #endif
+ 
++/*
++ * AI_V4MAPPED and AI_ALL ask getaddrinfo(3) to report IPv4 addresses as
++ * IPv4-mapped IPv6 ones.  NetBSD does not implement that, so an AF_INET6
++ * listener there answers on IPv6 alone.  Asking for nothing extra is the
++ * closest we can get.
++ */
++#ifndef AI_V4MAPPED
++ #define AI_V4MAPPED 0
++#endif
++#ifndef AI_ALL
++ #define AI_ALL 0
++#endif
++
+ /*
+  * The Socket Transport Library.
+  *
+diff --git a/src/jdk.jdwp.agent/share/native/libjdwp/util.c b/src/jdk.jdwp.agent/share/native/libjdwp/util.c
+index 2c36c0d51ba..da4c74a607e 100644
+--- a/src/jdk.jdwp.agent/share/native/libjdwp/util.c
++++ b/src/jdk.jdwp.agent/share/native/libjdwp/util.c
+@@ -1389,7 +1389,7 @@ is_a_nested_class(char *outer_sig, int outer_sig_len, char *sig, int sep)
+     /* Walk past any digits, if we reach the end, must be pure anonymous */
+     inner = sig + outer_sig_len;
+ #if 1 /* We want to return local classes */
+-    while ( *inner && isdigit(*inner) ) {
++    while ( *inner && isdigit((unsigned char)*inner) ) {
+         inner++;
+     }
+     /* But anonymous class names can't be trusted. */
+diff --git a/src/jdk.jdwp.agent/unix/native/libjdwp/exec_md.c b/src/jdk.jdwp.agent/unix/native/libjdwp/exec_md.c
+index 3a66e451519..319f9a0b3e4 100644
+--- a/src/jdk.jdwp.agent/unix/native/libjdwp/exec_md.c
++++ b/src/jdk.jdwp.agent/unix/native/libjdwp/exec_md.c
+@@ -100,7 +100,7 @@ markDescriptorsCloseOnExec(void)
+     int dir_fd = dirfd(dp);
+ 
+     while ((dirp = readdir(dp)) != NULL) {
+-        if (!isdigit(dirp->d_name[0])) {
++        if (!isdigit((unsigned char)dirp->d_name[0])) {
+             continue;
+         }
+         int fd = strtol(dirp->d_name, NULL, 10);
+diff --git a/src/jdk.management/bsd/native/libmanagement_ext/UnixOperatingSystem.c b/src/jdk.management/bsd/native/libmanagement_ext/UnixOperatingSystem.c
+index b686401a5d7..bc004754387 100644
+--- a/src/jdk.management/bsd/native/libmanagement_ext/UnixOperatingSystem.c
++++ b/src/jdk.management/bsd/native/libmanagement_ext/UnixOperatingSystem.c
+@@ -239,7 +239,7 @@ Java_com_sun_management_internal_OperatingSystemImpl_getOpenFileDescriptorCount0
+     // iterate through directory entries, skipping '.' and '..'
+     // each entry represents an open file descriptor.
+     while ((dentp = readdir(dirp)) != NULL) {
+-        if (isdigit(dentp->d_name[0])) {
++        if (isdigit((unsigned char)dentp->d_name[0])) {
+             fds++;
+         }
+     }
+diff --git a/test/hotspot/jtreg/runtime/StackGuardPages/exeinvoke.c b/test/hotspot/jtreg/runtime/StackGuardPages/exeinvoke.c
+index 753be9cd7f4..3ef40de9f8b 100644
+--- a/test/hotspot/jtreg/runtime/StackGuardPages/exeinvoke.c
++++ b/test/hotspot/jtreg/runtime/StackGuardPages/exeinvoke.c
+@@ -53,6 +53,9 @@
+ #if defined(__FreeBSD__) || defined(__OpenBSD__)
+ #include <pthread_np.h>
+ #endif
++#ifdef __NetBSD__
++#include <lwp.h>
++#endif
+ 
+ #define CLASS_PATH_OPT "-Djava.class.path="
+ 
+@@ -74,6 +77,10 @@ int gettid(void) {
+ pid_t gettid() {
+   return getthrid();
+ }
++#elif defined(__NetBSD__)
++pid_t gettid() {
++  return _lwp_self();
++}
+ #else
+ pid_t gettid() {
+   return (pid_t) syscall(SYS_gettid);
+diff --git a/test/hotspot/jtreg/runtime/os/TestMemoryAllocationLogging.java b/test/hotspot/jtreg/runtime/os/TestMemoryAllocationLogging.java
+index 60f6d29f16d..4bb4301167d 100644
+--- a/test/hotspot/jtreg/runtime/os/TestMemoryAllocationLogging.java
++++ b/test/hotspot/jtreg/runtime/os/TestMemoryAllocationLogging.java
+@@ -228,8 +228,11 @@ public static void main(String[] args) throws Exception {
+                 }
+                 case "testReleaseFailed": {
+                     long addr = wb.NMTReserveMemory(PAGE_SIZE);
+-                    /* addr is not a multiple of system page size, so it should fail */
+-                    wb.NMTReleaseMemory(addr - 1, PAGE_SIZE);
++                    /* A length that runs off the end of the address space fails
++                       everywhere.  An unaligned address does not: NetBSD's
++                       munmap rounds it down and reports success, so the release
++                       the test wanted to see fail did not fail. */
++                    wb.NMTReleaseMemory(addr, -PAGE_SIZE);
+                     break;
+                 }
+                 default: {
+diff --git a/test/jdk/java/io/File/libGetXSpace.c b/test/jdk/java/io/File/libGetXSpace.c
+index ca19439e6c1..ea2ea5fb6e5 100644
+--- a/test/jdk/java/io/File/libGetXSpace.c
++++ b/test/jdk/java/io/File/libGetXSpace.c
+@@ -33,6 +33,9 @@
+ #if defined(_ALLBSD_SOURCE)
+ #include <sys/param.h>
+ #include <sys/mount.h>
++#ifdef __NetBSD__
++#include <sys/statvfs.h>
++#endif
+ #else
+ #include <sys/statfs.h>
+ #endif
+@@ -140,8 +143,16 @@ Java_GetXSpace_getSpace0
+     chars[len] = '\0';
+     (*env)->ReleaseStringChars(env, root, strchars);
+ 
++#ifdef __NetBSD__
++    // NetBSD has no statfs; statvfs counts blocks in f_frsize units.
++    struct statvfs buf;
++    int result = statvfs(chars, &buf);
++    unsigned long bsize = buf.f_frsize;
++#else
+     struct statfs buf;
+     int result = statfs(chars, &buf);
++    unsigned long bsize = buf.f_bsize;
++#endif
+     free(chars);
+     if (result < 0) {
+         JNU_ThrowByNameWithLastError(env, "java/io/IOException",
+@@ -149,10 +160,10 @@ Java_GetXSpace_getSpace0
+         return totalSpaceIsEstimated;
+     }
+ 
+-    array[0] = (jlong)(buf.f_blocks*buf.f_bsize);
++    array[0] = (jlong)(buf.f_blocks*bsize);
+     array[1] = array[0]; // number visible is the same as the total size
+-    array[2] = (jlong)(buf.f_bfree*buf.f_bsize);
+-    array[3] = (jlong)(buf.f_bavail*buf.f_bsize);
++    array[2] = (jlong)(buf.f_bfree*bsize);
++    array[3] = (jlong)(buf.f_bavail*bsize);
+ #endif
+     (*env)->SetLongArrayRegion(env, sizes, 0, 4, array);
+     return totalSpaceIsEstimated;
+diff --git a/test/jdk/java/lang/ProcessBuilder/Basic.java b/test/jdk/java/lang/ProcessBuilder/Basic.java
+index 990d270dd5a..5a5e9fc6769 100644
+--- a/test/jdk/java/lang/ProcessBuilder/Basic.java
++++ b/test/jdk/java/lang/ProcessBuilder/Basic.java
+@@ -2215,8 +2215,15 @@ public void run() {
+                             equal(-1, r);
+                         } catch (IOException ioe) {
+                             String m = ioe.getMessage();
+-                            if (!m.equals("Stream closed")) {
++                            if (!m.equals("Stream closed")
++                                && !m.equals("Bad file descriptor")) {
+                                 // BufferedInputStream may throw IOE("Stream closed").
++                                // A read that was already under way when the
++                                // reaper closed the pipe fails instead of
++                                // returning EOF where close() invalidates it for
++                                // the reader, as it does on NetBSD; the message
++                                // is then the errno's.  Either way the stream is
++                                // gone, which is what this is checking.
+                                 unexpected(ioe);
+                             }
+                             if (matches(m, SPAWNHELPER_FAILURE_MSG)) {
+diff --git a/test/lib/jdk/test/lib/Platform.java b/test/lib/jdk/test/lib/Platform.java
+index 67b1bf19378..ab7947e87e0 100644
+--- a/test/lib/jdk/test/lib/Platform.java
++++ b/test/lib/jdk/test/lib/Platform.java
+@@ -257,8 +257,11 @@ public static boolean hasSA() {
+         }
+         if (isAix()) {
+             return false; // SA not implemented.
+-        } else if (isOpenBSD()) {
+-            return false; // SA not implemented.
++        } else if (isBSD() && !osName.equalsIgnoreCase("FreeBSD")) {
++            // jdk-options.m4 builds the SA for FreeBSD alone, so jhsdb is
++            // not in the image elsewhere and every test that runs it would
++            // report a missing file instead of being skipped.
++            return false;
+         } else if (isLinux()) {
+             if (isS390x() || isARM()) {
+                 return false; // SA not implemented.

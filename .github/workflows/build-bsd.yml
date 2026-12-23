@@ -1,0 +1,247 @@
+#
+# Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
+# DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
+#
+# This code is free software; you can redistribute it and/or modify it
+# under the terms of the GNU General Public License version 2 only, as
+# published by the Free Software Foundation.  Oracle designates this
+# particular file as subject to the "Classpath" exception as provided
+# by Oracle in the LICENSE file that accompanied this code.
+#
+# This code is distributed in the hope that it will be useful, but WITHOUT
+# ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+# FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+# version 2 for more details (a copy is included in the LICENSE file that
+# accompanied this code).
+#
+# You should have received a copy of the GNU General Public License version
+# 2 along with this work; if not, write to the Free Software Foundation,
+# Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
+#
+# Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+# or visit www.oracle.com if you need additional information or have any
+# questions.
+#
+
+name: 'Build (bsd)'
+
+# There is no BSD runner, so the BSDs are cross-compiled from Linux against a
+# sysroot made of the operating system's own distribution sets.  That is
+# enough to catch what breaks a BSD port most often: a header that is
+# somewhere else, a function that is not there, a struct whose members are
+# spelled differently.  It cannot run a single line of what it produces --
+# that is what a machine running the OS is for.
+#
+# GhostBSD needs no entry of its own.  It is FreeBSD underneath, it reports
+# itself as FreeBSD, and it is the same target triple, so the freebsd job
+# covers it.
+
+on:
+  workflow_call:
+    inputs:
+      variant:
+        required: true
+        type: string
+      extra-conf-options:
+        required: false
+        type: string
+      configure-arguments:
+        required: false
+        type: string
+      make-arguments:
+        required: false
+        type: string
+      dry-run:
+        required: false
+        type: boolean
+        default: false
+      targets:
+        description: 'JSON matrix of targets to cross-build'
+        required: false
+        type: string
+        default: >-
+          {"include":[
+            {"target-os":"netbsd","arch":"x86_64",
+             "target-triple":"x86_64-unknown-netbsd",
+             "conf-name":"bsd-x86_64-netbsd"},
+            {"target-os":"freebsd","arch":"x86_64",
+             "target-triple":"x86_64-unknown-freebsd15.1",
+             "conf-name":"bsd-x86_64-freebsd"},
+            {"target-os":"openbsd","arch":"x86_64",
+             "target-triple":"x86_64-unknown-openbsd7.9",
+             "conf-name":"bsd-x86_64-openbsd"},
+            {"target-os":"dragonfly","arch":"x86_64",
+             "target-triple":"x86_64-unknown-dragonfly",
+             "conf-name":"bsd-x86_64-dragonfly"}]}
+
+jobs:
+  build-bsd:
+    name: build
+    runs-on: ubuntu-24.04
+
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.targets) }}
+
+    steps:
+      - name: 'Checkout the JDK source'
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: 'Apply the patches of this variant'
+        run: |
+          if [ '${{ inputs.variant }}' != base ]; then
+            git apply --index '.github/need/${{ inputs.variant }}.patch'
+          fi
+          git diff --cached --stat | tail -1
+
+      - name: 'Get the BootJDK'
+        id: bootjdk
+        uses: ./.github/actions/get-bootjdk
+        with:
+          platform: linux-x64
+
+      - name: 'Get GTest'
+        id: gtest
+        uses: ./.github/actions/get-gtest
+
+      - name: 'Install toolchain and dependencies'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --only-upgrade apt
+          sudo apt-get install clang lld llvm autoconf zip unzip file \
+              libarchive-tools libcups2-dev libfontconfig1-dev
+          # NetBSD links with GNU ld rather than lld, and GNU ld knows only
+          # the architecture it was built for, so the target's own binutils
+          # has to be installed.  x86_64's comes with the runner.
+          # A target may ask for a particular LLVM; clang 18 crashes in the
+          # post-RA pass on aarch64-unknown-openbsd.
+          if [ -n '${{ matrix.llvm-suffix }}' ]; then
+            v=$(echo '${{ matrix.llvm-suffix }}' | tr -d -)
+            # A release Ubuntu does not carry comes from apt.llvm.org, whose
+            # script adds the repository and installs clang, lld and llvm.
+            if ! sudo apt-get install "clang-$v" "lld-$v" "llvm-$v"; then
+              wget -q https://apt.llvm.org/llvm.sh
+              sudo bash llvm.sh "$v"
+            fi
+          fi
+          # OpenBSD sparc64 links with GNU ld as well; see gen-bsd-crosstool.sh.
+          if [ '${{ matrix.target-os }}-${{ matrix.arch }}' = openbsd-sparc64 ]; then
+            sudo apt-get install binutils-sparc64-linux-gnu
+          fi
+          if [ '${{ matrix.target-os }}' = netbsd ]; then
+            case '${{ matrix.arch }}' in
+              x86_64) gnu= ;;
+              i386)   gnu=i686-linux-gnu ;;
+              armv7)  gnu=arm-linux-gnueabihf ;;
+              *)      gnu='${{ matrix.arch }}-linux-gnu' ;;
+            esac
+            [ -z "$gnu" ] || sudo apt-get install "binutils-$gnu"
+          fi
+
+      - name: 'Check cache for sysroot'
+        id: get-cached-sysroot
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: sysroot
+          key: sysroot-${{ matrix.target-os }}-${{ matrix.arch }}-${{ hashFiles('./.github/scripts/gen-bsd-sysroot.sh') }}
+
+      - name: 'Create sysroot'
+        id: create-sysroot
+        run: >
+          bash .github/scripts/gen-bsd-sysroot.sh
+          '${{ matrix.target-os }}' sysroot '${{ matrix.arch }}'
+        if: steps.get-cached-sysroot.outputs.cache-hit != 'true'
+
+      - name: 'Prepare the cross compiler'
+        id: cross
+        run: >
+          bash .github/scripts/gen-bsd-crosstool.sh
+          '${{ matrix.target-os }}' '${{ matrix.target-triple }}'
+          "$PWD/sysroot" "$PWD/cross-bin" '${{ matrix.llvm-suffix }}'
+
+      - name: 'Configure'
+        run: >
+          PATH="$PWD/cross-bin:$PATH"
+          bash configure
+          --with-conf-name=${{ matrix.conf-name }}
+          --with-version-opt=${GITHUB_ACTOR}-${GITHUB_SHA}
+          --with-boot-jdk=${{ steps.bootjdk.outputs.path }}
+          --with-gtest=${{ steps.gtest.outputs.path }}
+          --openjdk-target=${{ matrix.target-triple }}
+          --with-sysroot=$PWD/sysroot
+          --with-toolchain-type=clang
+          --with-freetype=bundled
+          ${{ matrix.target-os == 'freebsd' && '--with-alsa=$PWD/sysroot/usr/local' || '' }}
+          ${{ matrix.target-os == 'netbsd' && '--with-alsa=$PWD/sysroot/usr/pkg' || '' }}
+          --enable-headless-only
+          --disable-dtrace
+          --disable-precompiled-headers
+          --with-jmod-compress=zip-1
+          --with-external-symbols-in-bundles=none
+          --with-native-debug-symbols-level=1
+          CC=${{ matrix.target-triple }}-clang
+          CXX=${{ matrix.target-triple }}-clang++
+          BUILD_CC=clang
+          BUILD_CXX=clang++
+          ${{ matrix.extra-configure }}
+          ${{ inputs.extra-conf-options }} ${{ inputs.configure-arguments }} || (
+          echo "Dumping config.log:" &&
+          cat config.log &&
+          exit 1)
+
+      - name: 'Build'
+        id: build
+        uses: ./.github/actions/do-build
+        with:
+          make-target: "product-bundles test-bundles ${{ inputs.make-arguments }}"
+          platform: ${{ matrix.conf-name }}
+        if: inputs.dry-run == false
+
+      # NetBSD 10's run-time linker refuses a shared object that does not have
+      # exactly two PT_LOAD segments, and then reports the refusal as the file
+      # being missing -- so a build that loses -Wl,-z,noseparate-code comes
+      # back as "Shared object libjli.so not found" from a directory holding
+      # libjli.so, which is a day of looking in the wrong place.  Count them
+      # here, where the answer is unambiguous.
+      - name: 'Check the load segments NetBSD will accept'
+        run: |
+          seen=0
+          bad=0
+          for f in $(find build -name '*.so' -path '*/images/*'); do
+            seen=$((seen + 1))
+            n=$(readelf -l "$f" | grep -c '^  LOAD')
+            if [ "$n" -gt 2 ]; then
+              echo "$f: $n PT_LOAD"
+              bad=$((bad + 1))
+            fi
+          done
+          # A check that looks at nothing passes for the wrong reason.  A
+          # headless product image holds 34 shared objects, so twenty is
+          # well clear of a real image and nowhere near an empty search.
+          if [ "$seen" -lt 20 ]; then
+            echo "only $seen shared objects found under build/*/images;"
+            echo "this check is not looking where the libraries are."
+            exit 1
+          fi
+          if [ "$bad" -gt 0 ]; then
+            echo "$bad of $seen libraries have more than two PT_LOAD segments;"
+            echo "NetBSD 10 reports every one of them as not found."
+            exit 1
+          fi
+          echo "$seen shared objects, all with at most two PT_LOAD segments"
+        if: inputs.dry-run == false && matrix.target-os == 'netbsd'
+
+      # What the cross toolchain step found out about the sysroot, printed
+      # again here because that step is thousands of lines above the end of
+      # the log, where a failed build is read from.
+      - name: 'Print the cross toolchain diagnostics'
+        run: cat cross-bin/diagnostics.txt 2>/dev/null || true
+        if: always()
+
+      # The bundles are what a machine running the OS picks up to test with:
+      # this runner cannot execute a line of what it just built.
+      - name: 'Upload bundles'
+        uses: ./.github/actions/upload-bundles
+        with:
+          platform: ${{ matrix.conf-name }}
+        if: inputs.dry-run == false
