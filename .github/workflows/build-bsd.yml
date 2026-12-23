@@ -78,6 +78,11 @@ jobs:
   build-bsd:
     name: build
     runs-on: ubuntu-24.04
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 250M
+      # The cross compiler is a wrapper written afresh in every job.
+      CCACHE_COMPILERCHECK: content
 
     strategy:
       fail-fast: false
@@ -108,7 +113,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --only-upgrade apt
-          sudo apt-get install clang lld llvm autoconf zip unzip file \
+          sudo apt-get install ccache clang lld llvm autoconf zip unzip file \
               libarchive-tools libcups2-dev libfontconfig1-dev
           # NetBSD links with GNU ld rather than lld, and GNU ld knows only
           # the architecture it was built for, so the target's own binutils
@@ -159,6 +164,13 @@ jobs:
           '${{ matrix.target-os }}' '${{ matrix.target-triple }}'
           "$PWD/sysroot" "$PWD/cross-bin" '${{ matrix.llvm-suffix }}'
 
+      - name: 'Restore ccache'
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.conf-name }}-${{ github.run_id }}
+          restore-keys: ccache-${{ matrix.conf-name }}-
+
       - name: 'Configure'
         run: >
           PATH="$PWD/cross-bin:$PATH"
@@ -174,6 +186,7 @@ jobs:
           ${{ matrix.target-os == 'freebsd' && '--with-alsa=$PWD/sysroot/usr/local' || '' }}
           ${{ matrix.target-os == 'netbsd' && '--with-alsa=$PWD/sysroot/usr/pkg' || '' }}
           --enable-headless-only
+          --enable-ccache
           --disable-dtrace
           --disable-precompiled-headers
           --with-jmod-compress=zip-1
@@ -245,3 +258,15 @@ jobs:
         with:
           platform: ${{ matrix.conf-name }}
         if: inputs.dry-run == false
+
+      - name: 'Show what ccache did'
+        run: ccache -s
+        if: always()
+
+      # A failed build keeps what it compiled too.
+      - name: 'Save ccache'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.conf-name }}-${{ github.run_id }}
+        if: always()
