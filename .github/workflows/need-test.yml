@@ -44,6 +44,15 @@ on:
         required: false
         type: string
         default: ''
+      bundles-run:
+        description: 'The run that built the bundles, this one when empty'
+        required: false
+        type: string
+        default: ''
+      minutes:
+        required: false
+        type: number
+        default: 60
       timeout-factor:
         description: "jtreg's TIMEOUT_FACTOR; an emulated guest needs more"
         required: false
@@ -71,7 +80,7 @@ jobs:
   test:
     name: test
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 60
+    timeout-minutes: ${{ inputs.minutes }}
 
     strategy:
       fail-fast: false
@@ -98,6 +107,7 @@ jobs:
         uses: ./.github/actions/get-bundles
         with:
           platform: ${{ inputs.platform }}
+          run-id: ${{ inputs.bundles-run || github.run_id }}
 
       # The VM actions copy the whole workspace into the guest, and the
       # tests use none of the symbols bundle.  FreeBSD aarch64's copy failed

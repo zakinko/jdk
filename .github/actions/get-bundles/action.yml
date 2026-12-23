@@ -32,6 +32,10 @@ inputs:
   debug-suffix:
     description: 'File name suffix denoting debug level, possibly empty'
     required: false
+  run-id:
+    description: 'The run whose bundles to take, this one when not given'
+    required: false
+    default: ${{ github.run_id }}
   static-suffix:
     description: 'Static bundle file name suffix'
     required: false
@@ -58,6 +62,8 @@ runs:
       with:
         name: bundles-${{ inputs.platform }}${{ inputs.debug-suffix }}
         path: bundles
+        run-id: ${{ inputs.run-id }}
+        github-token: ${{ github.token }}
       continue-on-error: true
 
     - name: 'Download bundles artifact (retry)'
@@ -65,6 +71,8 @@ runs:
       with:
         name: bundles-${{ inputs.platform }}${{ inputs.debug-suffix }}
         path: bundles
+        run-id: ${{ inputs.run-id }}
+        github-token: ${{ github.token }}
       if: steps.download-bundles.outcome == 'failure'
 
     - name: 'Download static bundles artifact'

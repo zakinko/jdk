@@ -333,7 +333,10 @@ fi
 
 # The race in ProcessBuilder/Basic is rare; alone, it is run many times.
 repeat=5
-case $suite in test/jdk/java/lang/ProcessBuilder/Basic.java) repeat=40 ;; esac
+case $suite in
+test/jdk/java/lang/ProcessBuilder/Basic.java) repeat=40 ;;
+*:jdk_*) repeat=1 ;;	# a whole group
+esac
 gmake test-prebuilt $gnu \
   TEST="$suite" \
   BOOT_JDK="$JDK" \

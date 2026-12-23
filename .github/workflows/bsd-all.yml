@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, redo, cpu, openjdk, clean, dffacts, or all'
+        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, redo, cpu, openjdk, clean, dffacts, dftier2, or all'
         required: false
         default: 'all'
 
@@ -52,7 +52,7 @@ jobs:
       targets: '{"include": [{"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-tree-x86_64-netbsd", "variant": "tree"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "rt-tree-x86_64-freebsd", "variant": "tree"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-noruntime-x86_64-netbsd", "variant": "noruntime"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "rt-noruntime-x86_64-freebsd", "variant": "noruntime"}]}'
 
   rt-jtreg:
-    if: inputs.variant == 'runtime' || inputs.variant == 'dragonfly' || inputs.variant == 'round2' || inputs.variant == 'redo' || inputs.variant == 'clean'
+    if: inputs.variant == 'runtime' || inputs.variant == 'dragonfly' || inputs.variant == 'round2' || inputs.variant == 'redo' || inputs.variant == 'clean' || inputs.variant == 'dftier2'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -396,3 +396,29 @@ jobs:
             cc -Wall -Wextra -o dffacts .github/need/dffacts.c
             mkdir -p /mnt/t && mount_tmpfs tmpfs /mnt/t
             ./dffacts ./f1 /root/f2 /mnt/t/f3
+
+  # DragonFly outside tier1, on the bundles of its last tier1 run.
+  dftier2:
+    needs: rt-jtreg
+    if: inputs.variant == 'dftier2'
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {variant: dftree, suite: 'test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java test/jdk/java/net/Socket/SetSoLinger.java'}
+          - {variant: dffix, suite: 'test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java test/jdk/java/net/Socket/SetSoLinger.java'}
+          - {variant: dffix, suite: 'test/jdk:jdk_nio'}
+          - {variant: dffix, suite: 'test/jdk:jdk_net'}
+          - {variant: dffix, suite: 'test/jdk:jdk_io'}
+    uses: ./.github/workflows/need-test.yml
+    with:
+      suite: ${{ matrix.suite }}
+      variant: ${{ matrix.variant }}
+      target-os: dragonfly
+      platform: bsd-x86_64-dragonfly
+      release: '6.4.2'
+      bundles-run: '51263004154'
+      minutes: 240
