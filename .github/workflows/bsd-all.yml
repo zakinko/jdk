@@ -4,19 +4,33 @@ name: 'BSD all'
 # work branch, the same way, to see which patches are needed.
 on:
   workflow_dispatch:
+    inputs:
+      variant:
+        description: 'base, cross, prs, tree, or all'
+        required: false
+        default: 'all'
 
 jobs:
   base:
+    if: inputs.variant == 'all' || inputs.variant == 'base'
     uses: ./.github/workflows/build-bsd.yml
     with:
       variant: base
       targets: '{"include": [{"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "base-bsd-x86_64-netbsd"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "base-bsd-x86_64-freebsd"}, {"target-os": "openbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-openbsd7.9", "conf-name": "base-bsd-x86_64-openbsd"}, {"target-os": "dragonfly", "arch": "x86_64", "target-triple": "x86_64-unknown-dragonfly", "conf-name": "base-bsd-x86_64-dragonfly"}, {"target-os": "netbsd", "arch": "aarch64", "target-triple": "aarch64-unknown-netbsd", "conf-name": "base-bsd-aarch64-netbsd"}, {"target-os": "freebsd", "arch": "aarch64", "target-triple": "aarch64-unknown-freebsd15.1", "conf-name": "base-bsd-aarch64-freebsd"}, {"target-os": "openbsd", "arch": "aarch64", "target-triple": "aarch64-unknown-openbsd7.9", "conf-name": "base-bsd-aarch64-openbsd", "llvm-suffix": "-21"}, {"target-os": "netbsd", "arch": "i386", "target-triple": "i386-unknown-netbsd", "conf-name": "base-bsd-i386-netbsd", "extra-configure": "--with-jvm-variants=zero --with-libffi-include=$PWD/sysroot/usr/pkg/include --with-libffi-lib=$PWD/sysroot/usr/pkg/lib"}, {"target-os": "openbsd", "arch": "armv7", "target-triple": "armv7-unknown-openbsd7.9", "conf-name": "base-bsd-arm-openbsd", "llvm-suffix": "-21", "extra-configure": "--with-jvm-variants=zero --with-libffi-include=$PWD/sysroot/usr/local/include --with-libffi-lib=$PWD/sysroot/usr/local/lib"}]}'
+  cross:
+    if: inputs.variant == 'all' || inputs.variant == 'cross'
+    uses: ./.github/workflows/build-bsd.yml
+    with:
+      variant: cross
+      targets: '{"include": [{"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "cross-bsd-x86_64-netbsd"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "cross-bsd-x86_64-freebsd"}, {"target-os": "openbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-openbsd7.9", "conf-name": "cross-bsd-x86_64-openbsd"}, {"target-os": "dragonfly", "arch": "x86_64", "target-triple": "x86_64-unknown-dragonfly", "conf-name": "cross-bsd-x86_64-dragonfly"}, {"target-os": "netbsd", "arch": "aarch64", "target-triple": "aarch64-unknown-netbsd", "conf-name": "cross-bsd-aarch64-netbsd"}, {"target-os": "freebsd", "arch": "aarch64", "target-triple": "aarch64-unknown-freebsd15.1", "conf-name": "cross-bsd-aarch64-freebsd"}, {"target-os": "openbsd", "arch": "aarch64", "target-triple": "aarch64-unknown-openbsd7.9", "conf-name": "cross-bsd-aarch64-openbsd", "llvm-suffix": "-21"}, {"target-os": "netbsd", "arch": "i386", "target-triple": "i386-unknown-netbsd", "conf-name": "cross-bsd-i386-netbsd", "extra-configure": "--with-jvm-variants=zero --with-libffi-include=$PWD/sysroot/usr/pkg/include --with-libffi-lib=$PWD/sysroot/usr/pkg/lib"}, {"target-os": "openbsd", "arch": "armv7", "target-triple": "armv7-unknown-openbsd7.9", "conf-name": "cross-bsd-arm-openbsd", "llvm-suffix": "-21", "extra-configure": "--with-jvm-variants=zero --with-libffi-include=$PWD/sysroot/usr/local/include --with-libffi-lib=$PWD/sysroot/usr/local/lib"}]}'
   prs:
+    if: inputs.variant == 'all' || inputs.variant == 'prs'
     uses: ./.github/workflows/build-bsd.yml
     with:
       variant: prs
       targets: '{"include": [{"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "prs-bsd-x86_64-netbsd"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "prs-bsd-x86_64-freebsd"}, {"target-os": "openbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-openbsd7.9", "conf-name": "prs-bsd-x86_64-openbsd"}, {"target-os": "dragonfly", "arch": "x86_64", "target-triple": "x86_64-unknown-dragonfly", "conf-name": "prs-bsd-x86_64-dragonfly"}, {"target-os": "netbsd", "arch": "aarch64", "target-triple": "aarch64-unknown-netbsd", "conf-name": "prs-bsd-aarch64-netbsd"}, {"target-os": "freebsd", "arch": "aarch64", "target-triple": "aarch64-unknown-freebsd15.1", "conf-name": "prs-bsd-aarch64-freebsd"}, {"target-os": "openbsd", "arch": "aarch64", "target-triple": "aarch64-unknown-openbsd7.9", "conf-name": "prs-bsd-aarch64-openbsd", "llvm-suffix": "-21"}, {"target-os": "netbsd", "arch": "i386", "target-triple": "i386-unknown-netbsd", "conf-name": "prs-bsd-i386-netbsd", "extra-configure": "--with-jvm-variants=zero --with-libffi-include=$PWD/sysroot/usr/pkg/include --with-libffi-lib=$PWD/sysroot/usr/pkg/lib"}, {"target-os": "openbsd", "arch": "armv7", "target-triple": "armv7-unknown-openbsd7.9", "conf-name": "prs-bsd-arm-openbsd", "llvm-suffix": "-21", "extra-configure": "--with-jvm-variants=zero --with-libffi-include=$PWD/sysroot/usr/local/include --with-libffi-lib=$PWD/sysroot/usr/local/lib"}]}'
   tree:
+    if: inputs.variant == 'all' || inputs.variant == 'tree'
     uses: ./.github/workflows/build-bsd.yml
     with:
       variant: tree

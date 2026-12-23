@@ -1,0 +1,240 @@
+diff --git a/make/autoconf/basic_tools.m4 b/make/autoconf/basic_tools.m4
+index fca7eb8f49e..49758775abb 100644
+--- a/make/autoconf/basic_tools.m4
++++ b/make/autoconf/basic_tools.m4
+@@ -96,7 +96,7 @@ AC_DEFUN_ONCE([BASIC_SETUP_TOOLS],
+   UTIL_REQUIRE_PROGS(TOUCH, touch)
+   UTIL_REQUIRE_PROGS(XARGS, xargs)
+ 
+-  if test "x$OPENJDK_BUILD_OS_ENV" = "bsd.netbsd"; then
++  if test "x$OPENJDK_BUILD_OS_ENV" = "xbsd.netbsd"; then
+     # Required by NetBSD to adjust privilege protections for
+     # mapped memory pages
+     UTIL_REQUIRE_PROGS(PAXCTL, paxctl)
+diff --git a/make/autoconf/buildjdk-spec.gmk.template b/make/autoconf/buildjdk-spec.gmk.template
+index 9af0238d585..dbfbf8efdd9 100644
+--- a/make/autoconf/buildjdk-spec.gmk.template
++++ b/make/autoconf/buildjdk-spec.gmk.template
+@@ -63,6 +63,9 @@ OPENJDK_TARGET_CPU_BITS := @OPENJDK_BUILD_CPU_BITS@
+ OPENJDK_TARGET_CPU_ENDIAN := @OPENJDK_BUILD_CPU_ENDIAN@
+ OPENJDK_TARGET_CPU_LEGACY := @OPENJDK_BUILD_CPU_LEGACY@
+ OPENJDK_TARGET_LIBC := @OPENJDK_BUILD_LIBC@
++OPENJDK_TARGET_OS := @OPENJDK_BUILD_OS@
++OPENJDK_TARGET_OS_TYPE := @OPENJDK_BUILD_OS_TYPE@
++OPENJDK_TARGET_OS_ENV := @OPENJDK_BUILD_OS_ENV@
+ OPENJDK_TARGET_OS_INCLUDE_SUBDIR := @OPENJDK_BUILD_OS_INCLUDE_SUBDIR@
+ 
+ HOTSPOT_TARGET_OS := @HOTSPOT_BUILD_OS@
+@@ -85,6 +88,7 @@ JVM_ASFLAGS := @OPENJDK_BUILD_JVM_ASFLAGS@
+ JVM_LIBS := @OPENJDK_BUILD_JVM_LIBS@
+ 
+ FDLIBM_CFLAGS := @OPENJDK_BUILD_FDLIBM_CFLAGS@
++NO_RET_PROTECTOR_CFLAG := @OPENJDK_BUILD_NO_RET_PROTECTOR_CFLAG@
+ 
+ INTERIM_LANGTOOLS_ARGS := $(subst $(OUTPUTDIR),$(BUILDJDK_OUTPUTDIR),$(INTERIM_LANGTOOLS_ARGS))
+ 
+@@ -100,6 +104,14 @@ JVM_VARIANTS := server
+ JVM_VARIANT_MAIN := server
+ JVM_FEATURES_server := cds compiler1 compiler2 g1gc serialgc
+ 
++# The fallback linker is on by default when the target is built as Zero, and
++# the build JDK is not Zero.  Left inherited, it compiles libfallbackLinker
++# for the build machine against the target's libffi headers, and a cross
++# build for riscv64 stops at libffi's own check:
++#   ffitarget.h:36:2: error: "libffi was configured for a RISC-V target but
++#   this does not appear to be a RISC-V compiler."
++ENABLE_FALLBACK_LINKER := false
++
+ # Some users still set EXTRA_*FLAGS on the make command line. Must
+ # make sure to override that when building buildjdk.
+ override EXTRA_CFLAGS :=
+diff --git a/make/autoconf/flags-cflags.m4 b/make/autoconf/flags-cflags.m4
+index 0e42326a440..afa64c5fa85 100644
+--- a/make/autoconf/flags-cflags.m4
++++ b/make/autoconf/flags-cflags.m4
+@@ -462,25 +462,6 @@ AC_DEFUN([FLAGS_SETUP_CFLAGS],
+ # platform independent
+ AC_DEFUN([FLAGS_SETUP_CFLAGS_HELPER],
+ [
+-  #### OS DEFINES, these should be independent on toolchain
+-  if test "x$OPENJDK_TARGET_OS" = xlinux; then
+-    CFLAGS_OS_DEF_JVM="-DLINUX -D_FILE_OFFSET_BITS=64"
+-    CFLAGS_OS_DEF_JDK="-D_GNU_SOURCE -D_REENTRANT -D_FILE_OFFSET_BITS=64"
+-  elif test "x$OPENJDK_TARGET_OS" = xmacosx; then
+-    CFLAGS_OS_DEF_JVM="-D_ALLBSD_SOURCE -D_DARWIN_C_SOURCE -D_XOPEN_SOURCE"
+-    CFLAGS_OS_DEF_JDK="-D_ALLBSD_SOURCE -D_DARWIN_UNLIMITED_SELECT"
+-  elif test "x$OPENJDK_TARGET_OS" = xaix; then
+-    CFLAGS_OS_DEF_JVM="-DAIX -D_LARGE_FILES"
+-    CFLAGS_OS_DEF_JDK="-D_LARGE_FILES"
+-  elif test "x$OPENJDK_TARGET_OS" = xbsd; then
+-    CFLAGS_OS_DEF_JVM="-D_ALLBSD_SOURCE -D_BSDONLY_SOURCE"
+-    CFLAGS_OS_DEF_JDK="-D_ALLBSD_SOURCE -D_BSDONLY_SOURCE -D_REENTRANT"
+-  elif test "x$OPENJDK_TARGET_OS" = xwindows; then
+-    CFLAGS_OS_DEF_JVM="-D_WINDOWS -DWIN32 -D_JNI_IMPLEMENTATION_"
+-  fi
+-
+-  CFLAGS_OS_DEF_JDK="$CFLAGS_OS_DEF_JDK -D$OPENJDK_TARGET_OS_UPPERCASE"
+-
+   #### GLOBAL DEFINES
+   # Set some common defines. These works for all compilers, but assume
+   # -D is universally accepted.
+@@ -675,6 +656,34 @@ AC_DEFUN([FLAGS_SETUP_CFLAGS_HELPER],
+ # $3 - Optional prefix for compiler variables (either BUILD_ or nothing).
+ AC_DEFUN([FLAGS_SETUP_CFLAGS_CPU_DEP],
+ [
++  #### OS DEFINES, these should be independent on toolchain
++  # FLAGS_OS is the target on the first call and the build platform on the
++  # second, so this has to be recomputed rather than shared between them.
++  # Set once for the target, a cross build from Linux handed the build JDK
++  # _ALLBSD_SOURCE and no _GNU_SOURCE, and its UnixConstants came out with
++  # S_IFMT and POSIX_FADV_* unexpanded and ENOATTR undeclared.
++  CFLAGS_OS_DEF_JVM=
++  CFLAGS_OS_DEF_JDK=
++  if test "x$FLAGS_OS" = xlinux; then
++    CFLAGS_OS_DEF_JVM="-DLINUX -D_FILE_OFFSET_BITS=64"
++    CFLAGS_OS_DEF_JDK="-D_GNU_SOURCE -D_REENTRANT -D_FILE_OFFSET_BITS=64"
++  elif test "x$FLAGS_OS" = xmacosx; then
++    CFLAGS_OS_DEF_JVM="-D_ALLBSD_SOURCE -D_DARWIN_C_SOURCE -D_XOPEN_SOURCE"
++    CFLAGS_OS_DEF_JDK="-D_ALLBSD_SOURCE -D_DARWIN_UNLIMITED_SELECT"
++  elif test "x$FLAGS_OS" = xaix; then
++    CFLAGS_OS_DEF_JVM="-DAIX -D_LARGE_FILES"
++    CFLAGS_OS_DEF_JDK="-D_LARGE_FILES"
++  elif test "x$FLAGS_OS" = xbsd; then
++    CFLAGS_OS_DEF_JVM="-D_ALLBSD_SOURCE -D_BSDONLY_SOURCE"
++    CFLAGS_OS_DEF_JDK="-D_ALLBSD_SOURCE -D_BSDONLY_SOURCE -D_REENTRANT"
++  elif test "x$FLAGS_OS" = xwindows; then
++    CFLAGS_OS_DEF_JVM="-D_WINDOWS -DWIN32 -D_JNI_IMPLEMENTATION_"
++  fi
++
++  FLAGS_OS_UPPERCASE=`$ECHO $FLAGS_OS | $TR 'abcdefghijklmnopqrstuvwxyz' \
++      'ABCDEFGHIJKLMNOPQRSTUVWXYZ'`
++  CFLAGS_OS_DEF_JDK="$CFLAGS_OS_DEF_JDK -D$FLAGS_OS_UPPERCASE"
++
+   #### CPU DEFINES, these should (in theory) be independent on toolchain
+ 
+   # Setup target CPU
+@@ -951,6 +960,18 @@ AC_DEFUN([FLAGS_SETUP_CFLAGS_CPU_DEP],
+         IF_FALSE: [$2FDLIBM_CFLAGS=""])
+   fi
+   AC_SUBST($2FDLIBM_CFLAGS)
++
++  # OpenBSD's own clang inserts retguard checks, which trip over a few
++  # HotSpot files; it takes -fno-ret-protector to turn them off.  Other
++  # compilers neither insert them nor accept the flag, so probe for it
++  # rather than assume it from the target OS.
++  $2NO_RET_PROTECTOR_CFLAG=""
++  if test "x$TOOLCHAIN_TYPE" = xclang; then
++    FLAGS_COMPILER_CHECK_ARGUMENTS(ARGUMENT: [-fno-ret-protector],
++        PREFIX: $3,
++        IF_TRUE: [$2NO_RET_PROTECTOR_CFLAG=-fno-ret-protector])
++  fi
++  AC_SUBST($2NO_RET_PROTECTOR_CFLAG)
+ ])
+ 
+ AC_DEFUN_ONCE([FLAGS_SETUP_BRANCH_PROTECTION],
+diff --git a/make/autoconf/flags-ldflags.m4 b/make/autoconf/flags-ldflags.m4
+index 08e8574a896..0aaf21b183c 100644
+--- a/make/autoconf/flags-ldflags.m4
++++ b/make/autoconf/flags-ldflags.m4
+@@ -116,13 +116,6 @@ AC_DEFUN([FLAGS_SETUP_LDFLAGS_HELPER],
+     OS_LDFLAGS="-mmacosx-version-min=$MACOSX_VERSION_MIN -Wl,-reproducible"
+   fi
+ 
+-  if test "x$OPENJDK_TARGET_OS_ENV" = xbsd.openbsd; then
+-    OS_LDFLAGS="-Wl,-z,wxneeded -Wl,-z,nobtcfi"
+-    if test "x$OPENJDK_TARGET_CPU" = "xx86_64"; then
+-      OS_LDFLAGS_JVM_ONLY="-Wl,--no-execute-only"
+-    fi
+-  fi
+-
+   # Setup debug level-dependent LDFLAGS
+   if test "x$TOOLCHAIN_TYPE" = xgcc; then
+     if test "x$OPENJDK_TARGET_OS" = xlinux; then
+@@ -217,18 +210,30 @@ AC_DEFUN([FLAGS_SETUP_LDFLAGS_CPU_DEP],
+     fi
+   fi
+ 
++  # OpenBSD's linker options go only where OpenBSD is linked for.  Set
++  # once for the target, they reached the build JDK of a cross build too,
++  # and GNU ld on the Linux build host rejects --no-execute-only.
++  $1_OS_LDFLAGS="$OS_LDFLAGS"
++  $1_OS_LDFLAGS_JVM_ONLY="$OS_LDFLAGS_JVM_ONLY"
++  if test "x${OPENJDK_$1_OS_ENV}" = xbsd.openbsd; then
++    $1_OS_LDFLAGS="${$1_OS_LDFLAGS} -Wl,-z,wxneeded -Wl,-z,nobtcfi"
++    if test "x${OPENJDK_$1_CPU}" = "xx86_64"; then
++      $1_OS_LDFLAGS_JVM_ONLY="${$1_OS_LDFLAGS_JVM_ONLY} -Wl,--no-execute-only"
++    fi
++  fi
++
+   # Export variables according to old definitions, prefix with $2 if present.
+   LDFLAGS_JDK_COMMON="$BASIC_LDFLAGS $BASIC_LDFLAGS_JDK_ONLY \
+-      $OS_LDFLAGS $DEBUGLEVEL_LDFLAGS_JDK_ONLY ${$2EXTRA_LDFLAGS}"
++      ${$1_OS_LDFLAGS} $DEBUGLEVEL_LDFLAGS_JDK_ONLY ${$2EXTRA_LDFLAGS}"
+   $2LDFLAGS_JDKLIB="$LDFLAGS_JDK_COMMON \
+       $SHARED_LIBRARY_FLAGS $REPRODUCIBLE_LDFLAGS $FILE_MACRO_LDFLAGS"
+   $2LDFLAGS_JDKEXE="$LDFLAGS_JDK_COMMON $EXECUTABLE_LDFLAGS \
+       ${$1_CPU_EXECUTABLE_LDFLAGS} $REPRODUCIBLE_LDFLAGS $FILE_MACRO_LDFLAGS"
+ 
+-  $2LDFLAGS_STATIC_JDK="$BASIC_LDFLAGS $OS_LDFLAGS ${$2EXTRA_LDFLAGS} \
++  $2LDFLAGS_STATIC_JDK="$BASIC_LDFLAGS ${$1_OS_LDFLAGS} ${$2EXTRA_LDFLAGS} \
+       $REPRODUCIBLE_LDFLAGS $FILE_MACRO_LDFLAGS"
+ 
+-  $2JVM_LDFLAGS="$BASIC_LDFLAGS $BASIC_LDFLAGS_JVM_ONLY $OS_LDFLAGS $OS_LDFLAGS_JVM_ONLY \
++  $2JVM_LDFLAGS="$BASIC_LDFLAGS $BASIC_LDFLAGS_JVM_ONLY ${$1_OS_LDFLAGS} ${$1_OS_LDFLAGS_JVM_ONLY} \
+       $DEBUGLEVEL_LDFLAGS $DEBUGLEVEL_LDFLAGS_JVM_ONLY \
+       ${$1_CPU_LDFLAGS} ${$1_CPU_LDFLAGS_JVM_ONLY} ${$2EXTRA_LDFLAGS} \
+       $REPRODUCIBLE_LDFLAGS $FILE_MACRO_LDFLAGS"
+diff --git a/make/autoconf/spec.gmk.template b/make/autoconf/spec.gmk.template
+index 69fc2d22497..add76f5b564 100644
+--- a/make/autoconf/spec.gmk.template
++++ b/make/autoconf/spec.gmk.template
+@@ -556,6 +556,7 @@ CFLAGS_JDKEXE := @CFLAGS_JDKEXE@
+ CXXFLAGS_JDKEXE := @CXXFLAGS_JDKEXE@
+ 
+ FDLIBM_CFLAGS := @FDLIBM_CFLAGS@
++NO_RET_PROTECTOR_CFLAG := @NO_RET_PROTECTOR_CFLAG@
+ JVM_CFLAGS := @JVM_CFLAGS@
+ JVM_LDFLAGS := @JVM_LDFLAGS@
+ JVM_ASFLAGS := @JVM_ASFLAGS@
+@@ -800,6 +801,7 @@ LDD := @LDD@
+ OTOOL := @OTOOL@
+ READELF := @READELF@
+ ELFCTL := @ELFCTL@
++PAXCTL := @PAXCTL@
+ EXPR := @EXPR@
+ FILE := @FILE@
+ DOT := @DOT@
+diff --git a/make/common/native/Link.gmk b/make/common/native/Link.gmk
+index 87881b8bbdd..f192afb8b10 100644
+--- a/make/common/native/Link.gmk
++++ b/make/common/native/Link.gmk
+@@ -214,10 +214,11 @@ define CreateDynamicLibraryOrExecutable
+ 	            $$($1_OBJCOPY) --add-gnu-debuglink=$$($1_DEBUGINFO_FILES) $$($1_TARGET))
+           endif
+         endif
+-        ifeq ($(call isTargetOsEnv, bsd.netbsd), true)
+-          $(PAXCTL) +m $$@
++        ifeq ($(call isTargetOsEnv, bsd.netbsd)+$(if $(PAXCTL),true), true+true)
++	  $$(call ExecuteWithLog, $$($1_OBJECT_DIR)/$$($1_SAFE_NAME)_paxctl, \
++	      $(PAXCTL) +m $$($1_TARGET))
+         endif
+-        ifeq ($(call isTargetOsEnv, bsd.freebsd)+$$($1_TYPE), true+EXECUTABLE)
++        ifeq ($(call isTargetOsEnv, bsd.freebsd)+$(if $(ELFCTL),true)+$$($1_TYPE), true+true+EXECUTABLE)
+ 	   $$(call ExecuteWithLog, $$($1_OBJECT_DIR)/$$($1_SAFE_NAME)_elfctl, \
+ 	       $(ELFCTL) -e +wxneeded $$($1_TARGET))
+         endif
+diff --git a/make/hotspot/lib/JvmOverrideFiles.gmk b/make/hotspot/lib/JvmOverrideFiles.gmk
+index 6423a047c17..8b276a14cbf 100644
+--- a/make/hotspot/lib/JvmOverrideFiles.gmk
++++ b/make/hotspot/lib/JvmOverrideFiles.gmk
+@@ -191,8 +191,8 @@ else ifeq ($(call isTargetOs, bsd), true)
+           c1_Runtime1.cpp \
+           sharedRuntime.cpp \
+           #
+-      BUILD_LIBJVM_c1_Runtime1.cpp_CXXFLAGS := -fno-ret-protector
+-      BUILD_LIBJVM_sharedRuntime.cpp_CXXFLAGS := -fno-ret-protector
++      BUILD_LIBJVM_c1_Runtime1.cpp_CXXFLAGS := $(NO_RET_PROTECTOR_CFLAG)
++      BUILD_LIBJVM_sharedRuntime.cpp_CXXFLAGS := $(NO_RET_PROTECTOR_CFLAG)
+     endif
+   endif
+ 

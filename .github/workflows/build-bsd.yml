@@ -145,7 +145,7 @@ jobs:
 
       - name: 'Check cache for sysroot'
         id: get-cached-sysroot
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: sysroot
           key: sysroot-${{ matrix.target-os }}-${{ matrix.arch }}-${{ hashFiles('./.github/scripts/gen-bsd-sysroot.sh') }}
@@ -157,12 +157,28 @@ jobs:
           '${{ matrix.target-os }}' sysroot '${{ matrix.arch }}'
         if: steps.get-cached-sysroot.outputs.cache-hit != 'true'
 
+      # Saved here and not at the end, where a failed build would lose it.
+      - name: 'Save sysroot'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: sysroot
+          key: sysroot-${{ matrix.target-os }}-${{ matrix.arch }}-${{ hashFiles('./.github/scripts/gen-bsd-sysroot.sh') }}
+        if: steps.get-cached-sysroot.outputs.cache-hit != 'true'
+
       - name: 'Prepare the cross compiler'
         id: cross
         run: >
           bash .github/scripts/gen-bsd-crosstool.sh
           '${{ matrix.target-os }}' '${{ matrix.target-triple }}'
           "$PWD/sysroot" "$PWD/cross-bin" '${{ matrix.llvm-suffix }}'
+
+      # --enable-ccache covers the target's compiler and not the build JDK's.
+      - name: 'Put ccache in front of the build compiler'
+        run: |
+          for c in clang clang++; do
+            printf '#!/bin/sh\nexec ccache %s "$@"\n' "$c" > "cross-bin/build-$c"
+            chmod 755 "cross-bin/build-$c"
+          done
 
       - name: 'Restore ccache'
         uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
@@ -194,8 +210,8 @@ jobs:
           --with-native-debug-symbols-level=1
           CC=${{ matrix.target-triple }}-clang
           CXX=${{ matrix.target-triple }}-clang++
-          BUILD_CC=clang
-          BUILD_CXX=clang++
+          BUILD_CC=$PWD/cross-bin/build-clang
+          BUILD_CXX=$PWD/cross-bin/build-clang++
           ${{ matrix.extra-configure }}
           ${{ inputs.extra-conf-options }} ${{ inputs.configure-arguments }} || (
           echo "Dumping config.log:" &&
