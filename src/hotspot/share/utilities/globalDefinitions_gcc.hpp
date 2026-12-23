@@ -36,6 +36,10 @@
 #ifndef _BSDONLY_SOURCE
 #include <alloca.h>
 #endif
+#if defined(__NetBSD__) && !defined(alloca)
+// Without this the calls are left as references to an external alloca.
+#define alloca(size) __builtin_alloca(size)
+#endif
 #include <ctype.h>
 #include <dlfcn.h>
 #include <errno.h>

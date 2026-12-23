@@ -446,6 +446,14 @@ static int util_posix_fallocate(int fd, off_t offset, off_t len) {
     return ftruncate(fd, offset + len);
   }
   return 0;
+#elif defined(__NetBSD__)
+  // posix_fallocate() returns EOPNOTSUPP on FFS.  Set the file size
+  // without reserving the blocks.
+  int ret = posix_fallocate(fd, offset, len);
+  if (ret == EOPNOTSUPP) {
+    return ftruncate(fd, offset + len) == 0 ? 0 : errno;
+  }
+  return ret;
 #else
   return posix_fallocate(fd, offset, len);
 #endif
