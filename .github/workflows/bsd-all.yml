@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, redo, or all'
+        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, redo, cpu, or all'
         required: false
         default: 'all'
 
@@ -218,12 +218,11 @@ jobs:
           run: cc -o s .github/need/sleep.c && ./s && ./s && /sbin/sysctl kern.clockrate
 
   # What the VM finds of the CPU on NetBSD aarch64, with and without the
-  # reader for it.
+  # reader for it, from the bundles of an earlier run.
   r2-cpu:
-    needs: r2-build
-    if: ${{ !cancelled() && inputs.variant == 'round2' }}
+    if: inputs.variant == 'cpu'
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -232,17 +231,26 @@ jobs:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: bundles-rt-${{ matrix.variant }}-aarch64-netbsd
+          run-id: '51370207943'
+          github-token: ${{ github.token }}
       - run: rm -f symbols-* tests-*; ls -l
       - uses: vmactions/netbsd-vm@v1.5.0
         with:
           release: '10.1'
           arch: aarch64
+          mem: 6144
           usesh: true
           copyback: false
           run: |
             tar xzf jdk-*.tar.gz
             j=`ls -d jdk-*/bin/java | head -1`
-            $j -Xlog:os+cpu -XX:+UnlockDiagnosticVMOptions -XX:+PrintFlagsFinal -version 2>&1 | grep -E 'CPU|cpu|Use(AES|SHA|CRC32|LSE|SVE|NEON|PMULL|BlockZeroing) |Use(AESIntrinsics|SHA256Intrinsics|GHASHIntrinsics|DCPOP)|BlockZeroingLow|CacheLine|PrefetchCopy|version|SIG|fatal'
+            ls -l $j
+            /usr/sbin/paxctl +m $j || :
+            /usr/sbin/paxctl $j || :
+            $j -version || echo "java exits $?"
+            $j -Xlog:os+cpu -XX:+UnlockDiagnosticVMOptions -XX:+PrintFlagsFinal -version > out.txt 2>&1 || echo "java exits $?"
+            grep -v ' = ' out.txt | head -40
+            grep -E ' (Use[A-Z0-9][A-Za-z0-9]*|BlockZeroing[A-Za-z]*|[A-Za-z]*CacheLine[A-Za-z]*|SoftwarePrefetch[A-Za-z]*) ' out.txt | grep -E 'AES|SHA|CRC|LSE|SVE|NEON|SIMD|Zeroing|Cache|GHASH|DCPOP|Adler|MD5|BASE64' || :
 
   # The submitted patches as rewritten, in place of what was submitted.
   redo-build:
