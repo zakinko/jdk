@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: 'base, cross, prs, tree, without, runtime, or all'
+        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, or all'
         required: false
         default: 'all'
 
@@ -52,7 +52,7 @@ jobs:
       targets: '{"include": [{"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-tree-x86_64-netbsd", "variant": "tree"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "rt-tree-x86_64-freebsd", "variant": "tree"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-noruntime-x86_64-netbsd", "variant": "noruntime"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "rt-noruntime-x86_64-freebsd", "variant": "noruntime"}]}'
 
   rt-jtreg:
-    if: inputs.variant == 'runtime'
+    if: inputs.variant == 'runtime' || inputs.variant == 'dragonfly'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -82,3 +82,54 @@ jobs:
       target-os: ${{ matrix.os }}
       platform: rt-${{ matrix.variant }}-x86_64-${{ matrix.os }}
       release: ${{ matrix.release }}
+
+  # DragonFly builds only from its own branch, so that is what its patches
+  # are taken out of.
+  df-without:
+    if: inputs.variant == 'dragonfly'
+    uses: ./.github/workflows/build-bsd.yml
+    with:
+      variant: dragonfly
+      targets: '{"include": [{"target-os": "dragonfly", "arch": "x86_64", "target-triple": "x86_64-unknown-dragonfly", "conf-name": "rt-dfno115-x86_64-dragonfly", "variant": "dfno115"}, {"target-os": "dragonfly", "arch": "x86_64", "target-triple": "x86_64-unknown-dragonfly", "conf-name": "rt-dfno116-x86_64-dragonfly", "variant": "dfno116"}]}'
+
+  df-build:
+    if: inputs.variant == 'dragonfly'
+    uses: ./.github/workflows/build-bsd.yml
+    with:
+      variant: dragonfly
+      targets: '{"include": [{"target-os": "dragonfly", "arch": "x86_64", "target-triple": "x86_64-unknown-dragonfly", "conf-name": "rt-dftree-x86_64-dragonfly", "variant": "dftree"}, {"target-os": "dragonfly", "arch": "x86_64", "target-triple": "x86_64-unknown-dragonfly", "conf-name": "rt-dfnort-x86_64-dragonfly", "variant": "dfnort"}]}'
+
+  df-test:
+    needs: [df-build, rt-jtreg]
+    if: ${{ !cancelled() && inputs.variant == 'dragonfly' && needs.rt-jtreg.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [dftree, dfnort]
+    uses: ./.github/workflows/need-test.yml
+    with:
+      suite: 'test/hotspot/jtreg/runtime/Unsafe/InternalErrorTest.java test/hotspot/jtreg/runtime/8010389/VMThreadDlopen.java test/jdk/java/foreign/LibraryLookupTest.java test/jdk/java/foreign/sharedclosejfr/TestSharedCloseJFR.java'
+      variant: ${{ matrix.variant }}
+      target-os: dragonfly
+      platform: rt-${{ matrix.variant }}-x86_64-dragonfly
+      release: '6.4.2'
+      timeout-factor: '8'
+
+  # What FreeBSD itself does, where a patch rests on a claim about it.
+  facts:
+    if: inputs.variant == 'facts'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          sparse-checkout: .github/need
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15.1'
+          usesh: true
+          copyback: false
+          run: |
+            c++ -o facts .github/need/facts.cpp
+            mkdir -p /root/ufs-or-zfs && df -T /root . /tmp
+            ./facts /root/f1; ./facts ./f2; ./facts /tmp/f3

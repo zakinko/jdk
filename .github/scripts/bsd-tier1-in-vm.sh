@@ -225,8 +225,6 @@ if [ "$os" = DragonFly ]; then
   # on HAMMER2 and on tmpfs alike.  No signal arrives for the VM to turn
   # into the InternalError, so there is nothing for it to do.
   cat >> "$PWD/extra-problems.txt" <<'P'
-runtime/Unsafe/InternalErrorTest.java 0000000 generic-all
-java/foreign/sharedclosejfr/TestSharedCloseJFR.java 0000000 generic-all
 P
   # tools/javac/6394683/T6394683 makes its "newer" B.class by opening the
   # existing, empty file with O_TRUNC and closing it, once a second, and
@@ -325,8 +323,6 @@ P
       # report the access as SIGBUS (BUS_ADRERR) if it faulted, so no fault
       # is taken at all.  Why is not known.
       cat >> "$PWD/extra-problems.txt" <<'P'
-runtime/Unsafe/InternalErrorTest.java 0000000 generic-all
-java/foreign/sharedclosejfr/TestSharedCloseJFR.java 0000000 generic-all
 P
     fi
     ;;
