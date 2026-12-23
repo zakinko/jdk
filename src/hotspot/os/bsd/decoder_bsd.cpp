@@ -49,9 +49,10 @@ bool ElfDecoder::demangle(const char* symbol, char *buf, int buflen) {
   // __cxa_demangle will return a pointer and a status of 0 regardless
   // of whether we pass in a mangled name or not, but it will barf out
   // a meaningless string if the symbol is not mangled. So we only pass
-  // mangled names on to __cxa_demangle.
+  // mangled names on to __cxa_demangle.  These start with _Z; without that
+  // check FreeBSD's demangler turns thread_start into "unsigned short".
   auto symlen = strlen(symbol);
-  if (symlen < 2 || (symbol[0] != '_' && symbol[1] != 'Z')) {
+  if (symlen < 2 || (symbol[0] != '_' || symbol[1] != 'Z')) {
     return false;
   }
 
