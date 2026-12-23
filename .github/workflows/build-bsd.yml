@@ -94,8 +94,8 @@ jobs:
 
       - name: 'Apply the patches of this variant'
         run: |
-          if [ '${{ inputs.variant }}' != base ]; then
-            git apply --index '.github/need/${{ inputs.variant }}.patch'
+          if [ '${{ (matrix.variant || inputs.variant) }}' != base ]; then
+            git apply --index '.github/need/${{ (matrix.variant || inputs.variant) }}.patch'
           fi
           git diff --cached --stat | tail -1
 
@@ -184,14 +184,14 @@ jobs:
         uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: .ccache
-          key: ccache-${{ matrix.conf-name }}-${{ github.run_id }}
-          restore-keys: ccache-${{ matrix.conf-name }}-
+          key: ccache2-${{ matrix.target-os }}-${{ matrix.arch }}-${{ github.run_id }}
+          restore-keys: ccache2-${{ matrix.target-os }}-${{ matrix.arch }}-
 
       - name: 'Configure'
         run: >
           PATH="$PWD/cross-bin:$PATH"
           bash configure
-          --with-conf-name=${{ matrix.conf-name }}
+          --with-conf-name=bsd
           --with-version-opt=${GITHUB_ACTOR}-${GITHUB_SHA}
           --with-boot-jdk=${{ steps.bootjdk.outputs.path }}
           --with-gtest=${{ steps.gtest.outputs.path }}
@@ -284,5 +284,5 @@ jobs:
         uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: .ccache
-          key: ccache-${{ matrix.conf-name }}-${{ github.run_id }}
+          key: ccache2-${{ matrix.target-os }}-${{ matrix.arch }}-${{ github.run_id }}
         if: always()
