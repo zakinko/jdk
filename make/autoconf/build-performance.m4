@@ -72,8 +72,12 @@ AC_DEFUN([BPERF_CHECK_MEMORY_SIZE],
     MEMORY_SIZE=`/usr/sbin/prtconf 2> /dev/null | grep "^Memory [[Ss]]ize" | awk '{ print [$]3 }'`
     FOUND_MEM=yes
   elif test -x /sbin/sysctl; then
-    # Looks like a BSD system
-    MEMORY_SIZE=`/sbin/sysctl -n hw.physmem`
+    # Looks like a BSD system.  On NetBSD hw.physmem is -1 when the memory
+    # size does not fit in an int, and hw.physmem64 has the real value.
+    MEMORY_SIZE=`/sbin/sysctl -n hw.physmem64 2> /dev/null`
+    if test "x$MEMORY_SIZE" = x; then
+      MEMORY_SIZE=`/sbin/sysctl -n hw.physmem`
+    fi
     MEMORY_SIZE=`expr $MEMORY_SIZE / 1024 / 1024`
     FOUND_MEM=yes
     if test "x$OPENJDK_TARGET_OS_ENV" = xbsd.openbsd; then
