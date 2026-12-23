@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, redo, cpu, openjdk, or all'
+        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, redo, cpu, openjdk, clean, or all'
         required: false
         default: 'all'
 
@@ -52,7 +52,7 @@ jobs:
       targets: '{"include": [{"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-tree-x86_64-netbsd", "variant": "tree"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "rt-tree-x86_64-freebsd", "variant": "tree"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-noruntime-x86_64-netbsd", "variant": "noruntime"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "rt-noruntime-x86_64-freebsd", "variant": "noruntime"}]}'
 
   rt-jtreg:
-    if: inputs.variant == 'runtime' || inputs.variant == 'dragonfly' || inputs.variant == 'round2' || inputs.variant == 'redo'
+    if: inputs.variant == 'runtime' || inputs.variant == 'dragonfly' || inputs.variant == 'round2' || inputs.variant == 'redo' || inputs.variant == 'clean'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -352,3 +352,28 @@ jobs:
           usesh: true
           copyback: false
           run: sh .github/need/facts.sh
+
+  # The work branches with the changes that showed no effect taken out.
+  clean-build:
+    if: inputs.variant == 'clean'
+    uses: ./.github/workflows/build-bsd.yml
+    with:
+      variant: clean
+      targets: '{"include": [{"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-clean-x86_64-netbsd", "variant": "clean"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "rt-clean-x86_64-freebsd", "variant": "clean"}, {"target-os": "openbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-openbsd7.9", "conf-name": "rt-clean-x86_64-openbsd", "variant": "clean"}, {"target-os": "dragonfly", "arch": "x86_64", "target-triple": "x86_64-unknown-dragonfly", "conf-name": "rt-dfclean-x86_64-dragonfly", "variant": "dfclean"}, {"target-os": "netbsd", "arch": "aarch64", "target-triple": "aarch64-unknown-netbsd", "conf-name": "rt-clean-aarch64-netbsd", "variant": "clean"}, {"target-os": "freebsd", "arch": "aarch64", "target-triple": "aarch64-unknown-freebsd15.1", "conf-name": "rt-clean-aarch64-freebsd", "variant": "clean"}, {"target-os": "openbsd", "arch": "aarch64", "target-triple": "aarch64-unknown-openbsd7.9", "conf-name": "rt-clean-aarch64-openbsd", "llvm-suffix": "-21", "variant": "clean"}, {"target-os": "netbsd", "arch": "i386", "target-triple": "i386-unknown-netbsd", "conf-name": "rt-clean-i386-netbsd", "extra-configure": "--with-jvm-variants=zero --with-libffi-include=$PWD/sysroot/usr/pkg/include --with-libffi-lib=$PWD/sysroot/usr/pkg/lib", "variant": "clean"}, {"target-os": "openbsd", "arch": "armv7", "target-triple": "armv7-unknown-openbsd7.9", "conf-name": "rt-clean-arm-openbsd", "llvm-suffix": "-21", "extra-configure": "--with-jvm-variants=zero --with-libffi-include=$PWD/sysroot/usr/local/include --with-libffi-lib=$PWD/sysroot/usr/local/lib", "variant": "clean"}]}'
+
+  clean-test:
+    needs: [clean-build, rt-jtreg]
+    if: ${{ !cancelled() && inputs.variant == 'clean' && needs.rt-jtreg.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: netbsd, variant: clean, release: '10.1', suite: 'test/hotspot/jtreg/gc/TestAllocateHeapAt.java test/hotspot/jtreg/serviceability/sa/ClhsdbJstack.java test/hotspot/jtreg/serviceability/sa/JhsdbThreadInfoTest.java test/jdk/java/foreign/LibraryLookupTest.java test/hotspot/jtreg/runtime/os/TestMemoryAllocationLogging.java test/hotspot/jtreg/runtime/XCheckJniJsig/XCheckJSig.java test/hotspot/jtreg/runtime/Safepoint/TestAbortVMOnSafepointTimeout.java test/jdk/java/lang/ProcessBuilder/Basic.java test/jdk/java/lang/ProcessHandle/InfoTest.java test/jdk/java/io/File/GetXSpace.java'}
+          - {os: dragonfly, variant: dfclean, release: '6.4.2', suite: 'test/hotspot/jtreg/runtime/8010389/VMThreadDlopen.java test/jdk/java/foreign/LibraryLookupTest.java test/hotspot/jtreg/runtime/Safepoint/TestAbortVMOnSafepointTimeout.java'}
+    uses: ./.github/workflows/need-test.yml
+    with:
+      suite: ${{ matrix.suite }}
+      variant: ${{ matrix.variant }}
+      target-os: ${{ matrix.os }}
+      platform: rt-${{ matrix.variant }}-x86_64-${{ matrix.os }}
+      release: ${{ matrix.release }}
