@@ -72,9 +72,8 @@ AC_DEFUN([BPERF_CHECK_MEMORY_SIZE],
     MEMORY_SIZE=`/usr/sbin/prtconf 2> /dev/null | grep "^Memory [[Ss]]ize" | awk '{ print [$]3 }'`
     FOUND_MEM=yes
   elif test -x /sbin/sysctl; then
-    # Looks like a BSD system.  NetBSD and OpenBSD wrap hw.physmem at 4 GB
-    # and keep the whole figure in hw.physmem64.  FreeBSD and DragonFly have
-    # only hw.physmem, and it is wide enough there.
+    # Looks like a BSD system.  On NetBSD hw.physmem is -1 when the memory
+    # size does not fit in an int, and hw.physmem64 has the real value.
     MEMORY_SIZE=`/sbin/sysctl -n hw.physmem64 2> /dev/null`
     if test "x$MEMORY_SIZE" = x; then
       MEMORY_SIZE=`/sbin/sysctl -n hw.physmem`
