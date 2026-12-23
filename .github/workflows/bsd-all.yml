@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, redo, cpu, openjdk, clean, or all'
+        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, redo, cpu, openjdk, clean, dffacts, or all'
         required: false
         default: 'all'
 
@@ -377,3 +377,22 @@ jobs:
       target-os: ${{ matrix.os }}
       platform: rt-${{ matrix.variant }}-x86_64-${{ matrix.os }}
       release: ${{ matrix.release }}
+
+  dffacts:
+    if: inputs.variant == 'dffacts'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          sparse-checkout: .github/need
+      - uses: vmactions/dragonflybsd-vm@v1
+        with:
+          release: '6.4.2'
+          usesh: true
+          copyback: false
+          run: |
+            uname -a; mount
+            cc -Wall -Wextra -o dffacts .github/need/dffacts.c
+            mkdir -p /mnt/t && mount_tmpfs tmpfs /mnt/t
+            ./dffacts ./f1 /root/f2 /mnt/t/f3
