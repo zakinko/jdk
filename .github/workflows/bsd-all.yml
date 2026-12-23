@@ -133,3 +133,41 @@ jobs:
             c++ -o facts .github/need/facts.cpp
             mkdir -p /root/ufs-or-zfs && df -T /root . /tmp
             ./facts /root/f1; ./facts ./f2; ./facts /tmp/f3
+
+  facts-netbsd:
+    if: inputs.variant == 'facts'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          sparse-checkout: .github/need
+      - uses: vmactions/netbsd-vm@v1
+        with:
+          release: '10.1'
+          mem: 8192
+          usesh: true
+          copyback: false
+          run: |
+            uname -a
+            for v in hw.physmem hw.physmem64 hw.usermem hw.usermem64; do echo "$v: `/sbin/sysctl -n $v 2>&1`"; done
+            c++ -o facts .github/need/facts.cpp && ./facts ./f1 && ./facts /tmp/f2 || :
+
+  facts-openbsd:
+    if: inputs.variant == 'facts'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          sparse-checkout: .github/need
+      - uses: vmactions/openbsd-vm@v1
+        with:
+          release: '7.9'
+          mem: 8192
+          usesh: true
+          copyback: false
+          run: |
+            uname -a
+            for v in hw.physmem hw.physmem64 hw.usermem hw.usermem64; do echo "$v: `/sbin/sysctl -n $v 2>&1`"; done
+            c++ -o facts .github/need/facts.cpp && ./facts ./f1 && ./facts /tmp/f2 || :
