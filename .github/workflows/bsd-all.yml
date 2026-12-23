@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, or all'
+        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, or all'
         required: false
         default: 'all'
 
@@ -52,7 +52,7 @@ jobs:
       targets: '{"include": [{"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-tree-x86_64-netbsd", "variant": "tree"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "rt-tree-x86_64-freebsd", "variant": "tree"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-noruntime-x86_64-netbsd", "variant": "noruntime"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "rt-noruntime-x86_64-freebsd", "variant": "noruntime"}]}'
 
   rt-jtreg:
-    if: inputs.variant == 'runtime' || inputs.variant == 'dragonfly'
+    if: inputs.variant == 'runtime' || inputs.variant == 'dragonfly' || inputs.variant == 'round2'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -171,3 +171,75 @@ jobs:
             uname -a
             for v in hw.physmem hw.physmem64 hw.usermem hw.usermem64; do echo "$v: `/sbin/sysctl -n $v 2>&1`"; done
             c++ -o facts .github/need/facts.cpp && ./facts ./f1 && ./facts /tmp/f2 || :
+
+  r2-build:
+    if: inputs.variant == 'round2'
+    uses: ./.github/workflows/build-bsd.yml
+    with:
+      variant: round2
+      targets: '{"include": [{"target-os": "dragonfly", "arch": "x86_64", "target-triple": "x86_64-unknown-dragonfly", "conf-name": "rt-dftree-x86_64-dragonfly", "variant": "dftree"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-tree-x86_64-netbsd", "variant": "tree"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-noruntime-x86_64-netbsd", "variant": "noruntime"}, {"target-os": "netbsd", "arch": "aarch64", "target-triple": "aarch64-unknown-netbsd", "conf-name": "rt-tree-aarch64-netbsd", "variant": "tree"}, {"target-os": "netbsd", "arch": "aarch64", "target-triple": "aarch64-unknown-netbsd", "conf-name": "rt-no112-aarch64-netbsd", "variant": "no112"}]}'
+
+  r2-test:
+    needs: [r2-build, rt-jtreg]
+    if: ${{ !cancelled() && inputs.variant == 'round2' && needs.rt-jtreg.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: dragonfly, variant: dftree, release: '6.4.2', tf: '4', suite: 'test/hotspot/jtreg/runtime/Unsafe/InternalErrorTest.java'}
+          - {os: dragonfly, variant: dftree, release: '6.4.2', tf: '4', suite: 'test/hotspot/jtreg/runtime/8010389/VMThreadDlopen.java'}
+          - {os: dragonfly, variant: dftree, release: '6.4.2', tf: '4', suite: 'test/jdk/java/foreign/LibraryLookupTest.java'}
+          - {os: dragonfly, variant: dftree, release: '6.4.2', tf: '4', suite: 'test/jdk/java/foreign/sharedclosejfr/TestSharedCloseJFR.java'}
+          - {os: netbsd, variant: tree, release: '10.1', tf: '4', suite: 'test/jdk/java/lang/ProcessBuilder/Basic.java'}
+          - {os: netbsd, variant: noruntime, release: '10.1', tf: '4', suite: 'test/jdk/java/lang/ProcessBuilder/Basic.java'}
+    uses: ./.github/workflows/need-test.yml
+    with:
+      suite: ${{ matrix.suite }}
+      variant: ${{ matrix.variant }}
+      target-os: ${{ matrix.os }}
+      platform: rt-${{ matrix.variant }}-x86_64-${{ matrix.os }}
+      release: ${{ matrix.release }}
+      timeout-factor: ${{ matrix.tf }}
+
+  # How long NetBSD sleeps when asked for the VM's 10 microseconds.
+  r2-sleep:
+    if: inputs.variant == 'round2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          sparse-checkout: .github/need
+      - uses: vmactions/netbsd-vm@v1
+        with:
+          release: '10.1'
+          usesh: true
+          copyback: false
+          run: cc -o s .github/need/sleep.c && ./s && ./s && /sbin/sysctl kern.clockrate
+
+  # What the VM finds of the CPU on NetBSD aarch64, with and without the
+  # reader for it.
+  r2-cpu:
+    needs: r2-build
+    if: ${{ !cancelled() && inputs.variant == 'round2' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [tree, no112]
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bundles-rt-${{ matrix.variant }}-aarch64-netbsd
+      - run: rm -f symbols-* tests-*; ls -l
+      - uses: vmactions/netbsd-vm@v1.5.0
+        with:
+          release: '10.1'
+          arch: aarch64
+          usesh: true
+          copyback: false
+          run: |
+            tar xzf jdk-*.tar.gz
+            j=`ls -d jdk-*/bin/java | head -1`
+            $j -Xlog:os+cpu -XX:+UnlockDiagnosticVMOptions -XX:+PrintFlagsFinal -version 2>&1 | grep -E 'CPU|cpu|Use(AES|SHA|CRC32|LSE|SVE|NEON|PMULL|BlockZeroing) |Use(AESIntrinsics|SHA256Intrinsics|GHASHIntrinsics|DCPOP)|BlockZeroingLow|CacheLine|PrefetchCopy|version|SIG|fatal'

@@ -71,6 +71,7 @@ jobs:
   test:
     name: test
     runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
 
     strategy:
       fail-fast: false
