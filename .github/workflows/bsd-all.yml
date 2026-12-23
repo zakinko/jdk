@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, redo, cpu, or all'
+        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, redo, cpu, openjdk, or all'
         required: false
         default: 'all'
 
@@ -299,3 +299,56 @@ jobs:
             $j/java -XX:-CreateCoredumpOnCrash -XX:ErrorFile=$PWD/err.log S > /dev/null 2>&1 &
             p=$!; sleep 8; kill -SEGV $p; wait $p || :
             grep -A25 '^Native frames' err.log
+
+  # The work branch less one change meant for openjdk/jdk.
+  oj-without:
+    if: inputs.variant == 'openjdk'
+    uses: ./.github/workflows/build-bsd.yml
+    with:
+      variant: openjdk
+      targets: '{"include": [{"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "no8400872-bsd-x86_64-netbsd", "variant": "no8400872"}, {"target-os": "netbsd", "arch": "i386", "target-triple": "i386-unknown-netbsd", "conf-name": "no8400874-bsd-i386-netbsd", "extra-configure": "--with-jvm-variants=zero --with-libffi-include=$PWD/sysroot/usr/pkg/include --with-libffi-lib=$PWD/sysroot/usr/pkg/lib", "variant": "no8400874"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "no8400876-bsd-x86_64-netbsd", "variant": "no8400876"}, {"target-os": "netbsd", "arch": "i386", "target-triple": "i386-unknown-netbsd", "conf-name": "no8400877-bsd-i386-netbsd", "extra-configure": "--with-jvm-variants=zero --with-libffi-include=$PWD/sysroot/usr/pkg/include --with-libffi-lib=$PWD/sysroot/usr/pkg/lib", "variant": "no8400877"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "no8400880-bsd-x86_64-netbsd", "variant": "no8400880"}, {"target-os": "openbsd", "arch": "aarch64", "target-triple": "aarch64-unknown-openbsd7.9", "conf-name": "no8400886-bsd-aarch64-openbsd", "llvm-suffix": "-21", "variant": "no8400886"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "no8400888-bsd-x86_64-netbsd", "variant": "no8400888"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "no8400890-bsd-x86_64-netbsd", "variant": "no8400890"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "no8400895-bsd-x86_64-netbsd", "variant": "no8400895"}, {"target-os": "netbsd", "arch": "aarch64", "target-triple": "aarch64-unknown-netbsd", "conf-name": "no8400897-bsd-aarch64-netbsd", "variant": "no8400897"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "no8400899-bsd-x86_64-netbsd", "variant": "no8400899"}, {"target-os": "openbsd", "arch": "armv7", "target-triple": "armv7-unknown-openbsd7.9", "conf-name": "no8400900-bsd-arm-openbsd", "llvm-suffix": "-21", "extra-configure": "--with-jvm-variants=zero --with-libffi-include=$PWD/sysroot/usr/local/include --with-libffi-lib=$PWD/sysroot/usr/local/lib", "variant": "no8400900"}, {"target-os": "netbsd", "arch": "aarch64", "target-triple": "aarch64-unknown-netbsd", "conf-name": "no8400901-bsd-aarch64-netbsd", "variant": "no8400901"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "no8400903-bsd-x86_64-netbsd", "variant": "no8400903"}, {"target-os": "openbsd", "arch": "aarch64", "target-triple": "aarch64-unknown-openbsd7.9", "conf-name": "no8400883-bsd-aarch64-openbsd", "llvm-suffix": "-21", "variant": "no8400883"}, {"target-os": "netbsd", "arch": "i386", "target-triple": "i386-unknown-netbsd", "conf-name": "no8400881-bsd-i386-netbsd", "extra-configure": "--with-jvm-variants=zero --with-libffi-include=$PWD/sysroot/usr/pkg/include --with-libffi-lib=$PWD/sysroot/usr/pkg/lib", "variant": "no8400881"}]}'
+
+  oj-facts-netbsd:
+    if: inputs.variant == 'openjdk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          sparse-checkout: .github/need
+      - uses: vmactions/netbsd-vm@v1
+        with:
+          release: '10.1'
+          usesh: true
+          copyback: false
+          run: sh .github/need/facts.sh
+
+  oj-facts-openbsd:
+    if: inputs.variant == 'openjdk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          sparse-checkout: .github/need
+      - uses: vmactions/openbsd-vm@v1
+        with:
+          release: '7.9'
+          usesh: true
+          copyback: false
+          run: sh .github/need/facts.sh
+
+  oj-facts-freebsd:
+    if: inputs.variant == 'openjdk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          sparse-checkout: .github/need
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15.1'
+          usesh: true
+          copyback: false
+          run: sh .github/need/facts.sh
