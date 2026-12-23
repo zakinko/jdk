@@ -972,17 +972,18 @@ inline void print_config_value(outputStream* st, const char* name, address value
   st->print_cr("%p", value);
 }
 
-#ifdef _LP64
-inline void print_config_value(outputStream* st, const char* name, intx value) {
+// See log_config_mismatch.
+template <typename T, ENABLE_IF(std::is_same<T, intx>::value && !std::is_same<intx, int>::value)>
+inline void print_config_value(outputStream* st, const char* name, T value) {
   print_config_prefix(st, name);
   st->print_cr("%zd", value);
 }
 
-inline void print_config_value(outputStream* st, const char* name, uintx value) {
+template <typename T, ENABLE_IF(std::is_same<T, uintx>::value && !std::is_same<uintx, uint>::value)>
+inline void print_config_value(outputStream* st, const char* name, T value) {
   print_config_prefix(st, name);
   st->print_cr("%zu", value);
 }
-#endif
 
 void AOTCodeCache::Config::print_on(outputStream* st, bool actual_jvm_setting) const {
 #define AOTCODECACHE_LOG_VAR(type, name) \
