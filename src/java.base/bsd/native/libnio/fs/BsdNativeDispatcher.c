@@ -224,9 +224,17 @@ Java_sun_nio_fs_UnixNativeDispatcher_fgetxattr0(JNIEnv* env, jclass clazz,
     // name will allwaye be prefixed with 'user.', so we pass only the part
     // after the prefix to the extattr_get_fd function.
     const char* attr_name = strchr(name, '.') + 1;
-    res = extattr_get_fd(fd, EXTATTR_NAMESPACE_USER, attr_name, value, (size_t)valueLen);
-    if (res == (ssize_t)-1)
+    // It cuts a value that does not fit short without an error, so ask for
+    // the size when the buffer came back full, and fail as fgetxattr does.
+    if (valueLen > 0)
+        res = extattr_get_fd(fd, EXTATTR_NAMESPACE_USER, attr_name, value, (size_t)valueLen);
+    if (valueLen == 0 || res == (ssize_t)valueLen)
+        res = extattr_get_fd(fd, EXTATTR_NAMESPACE_USER, attr_name, NULL, 0);
+    if (res == (ssize_t)-1) {
         throwUnixException(env, errno);
+    } else if (valueLen > 0 && res > (ssize_t)valueLen) {
+        throwUnixException(env, ERANGE);
+    }
 #else
     throwUnixException(env, ENOTSUP);
 #endif
