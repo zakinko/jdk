@@ -65,6 +65,7 @@ public class OSTest {
             case "fre" -> BSD;
             case "net" -> BSD;
             case "ope" -> BSD;
+            case "dra" -> BSD;
             default    -> fail("Unknown os.name: " + osName);
         };
         assertEquals(OperatingSystem.current(), os, "mismatch in OperatingSystem.current vs " + osName);
