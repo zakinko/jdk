@@ -388,6 +388,14 @@ ping4(JNIEnv *env, jint fd, SOCKETADDRESS *sa, SOCKETADDRESS *netif,
     // icmp_id is a 16 bit data type, therefore down cast the pid
     pid = (jchar)getpid();
 
+#if defined(_ALLBSD_SOURCE) && !defined(__APPLE__)
+    // A raw socket sends to 0.0.0.0 as it is written, by the default route,
+    // where connect takes it for this host.
+    if (sa->sa4.sin_addr.s_addr == htonl(INADDR_ANY)) {
+        sa->sa4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    }
+#endif
+
     // Make the socket non blocking so we can use select
     SET_NONBLOCKING(fd);
     do {
