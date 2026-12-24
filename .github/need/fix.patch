@@ -3020,6 +3020,30 @@ index 04d500c4847..99b8d27240d 100644
  JNIEXPORT jint JNICALL
  Java_sun_nio_ch_KQueue_create(JNIEnv *env, jclass clazz) {
      int kqfd = kqueue();
+diff --git a/src/java.base/bsd/native/libnio/fs/BsdNativeDispatcher.c b/src/java.base/bsd/native/libnio/fs/BsdNativeDispatcher.c
+index 942cd70545b..0ce8e722339 100644
+--- a/src/java.base/bsd/native/libnio/fs/BsdNativeDispatcher.c
++++ b/src/java.base/bsd/native/libnio/fs/BsdNativeDispatcher.c
+@@ -224,9 +224,17 @@ Java_sun_nio_fs_UnixNativeDispatcher_fgetxattr0(JNIEnv* env, jclass clazz,
+     // name will allwaye be prefixed with 'user.', so we pass only the part
+     // after the prefix to the extattr_get_fd function.
+     const char* attr_name = strchr(name, '.') + 1;
+-    res = extattr_get_fd(fd, EXTATTR_NAMESPACE_USER, attr_name, value, (size_t)valueLen);
+-    if (res == (ssize_t)-1)
++    // It cuts a value that does not fit short without an error, so ask for
++    // the size when the buffer came back full, and fail as fgetxattr does.
++    if (valueLen > 0)
++        res = extattr_get_fd(fd, EXTATTR_NAMESPACE_USER, attr_name, value, (size_t)valueLen);
++    if (valueLen == 0 || res == (ssize_t)valueLen)
++        res = extattr_get_fd(fd, EXTATTR_NAMESPACE_USER, attr_name, NULL, 0);
++    if (res == (ssize_t)-1) {
+         throwUnixException(env, errno);
++    } else if (valueLen > 0 && res > (ssize_t)valueLen) {
++        throwUnixException(env, ERANGE);
++    }
+ #else
+     throwUnixException(env, ENOTSUP);
+ #endif
 diff --git a/src/java.base/share/classes/jdk/internal/foreign/abi/aarch64/linux/LinuxAArch64Linker.java b/src/java.base/share/classes/jdk/internal/foreign/abi/aarch64/linux/LinuxAArch64Linker.java
 index 0fd3976769a..961854d7c36 100644
 --- a/src/java.base/share/classes/jdk/internal/foreign/abi/aarch64/linux/LinuxAArch64Linker.java
@@ -3205,10 +3229,25 @@ index 5dfc56208c1..c25640093dd 100644
    bool sigused;
    struct sigaction oldAct;
 diff --git a/src/java.base/unix/native/libnet/Inet4AddressImpl.c b/src/java.base/unix/native/libnet/Inet4AddressImpl.c
-index 0f8b4907985..83d2251458f 100644
+index 0f8b4907985..16bb26d1e7d 100644
 --- a/src/java.base/unix/native/libnet/Inet4AddressImpl.c
 +++ b/src/java.base/unix/native/libnet/Inet4AddressImpl.c
-@@ -420,6 +420,15 @@ ping4(JNIEnv *env, jint fd, SOCKETADDRESS *sa, SOCKETADDRESS *netif,
+@@ -388,6 +388,14 @@ ping4(JNIEnv *env, jint fd, SOCKETADDRESS *sa, SOCKETADDRESS *netif,
+     // icmp_id is a 16 bit data type, therefore down cast the pid
+     pid = (jchar)getpid();
+ 
++#if defined(_ALLBSD_SOURCE) && !defined(__APPLE__)
++    // A raw socket sends to 0.0.0.0 as it is written, by the default route,
++    // where connect takes it for this host.
++    if (sa->sa4.sin_addr.s_addr == htonl(INADDR_ANY)) {
++        sa->sa4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    }
++#endif
++
+     // Make the socket non blocking so we can use select
+     SET_NONBLOCKING(fd);
+     do {
+@@ -420,6 +428,15 @@ ping4(JNIEnv *env, jint fd, SOCKETADDRESS *sa, SOCKETADDRESS *netif,
              if (errno != EINVAL && errno != EHOSTUNREACH) {
                  NET_ThrowNew(env, errno, "Can't send ICMP packet");
              }
@@ -3224,6 +3263,32 @@ index 0f8b4907985..83d2251458f 100644
  #else
              NET_ThrowNew(env, errno, "Can't send ICMP packet");
  #endif
+diff --git a/src/java.base/unix/native/libnet/NetworkInterface.c b/src/java.base/unix/native/libnet/NetworkInterface.c
+index a5d6c656451..4db3e56db4b 100644
+--- a/src/java.base/unix/native/libnet/NetworkInterface.c
++++ b/src/java.base/unix/native/libnet/NetworkInterface.c
+@@ -966,6 +966,21 @@ static netif *addif(JNIEnv *env, int sock, const char *if_name, netif *ifs,
+     CHECKED_MALLOC3(addrP, netaddr *, sizeof(netaddr) + 2 * addr_size);
+     addrP->addr = (struct sockaddr *)((char *)addrP + sizeof(netaddr));
+     memcpy(addrP->addr, ifr_addrP, addr_size);
++#if defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
++    // The kernel keeps the interface index in the second 16 bits of a link
++    // local address, and getifaddrs() hands it out that way.
++    if (family == AF_INET6) {
++        struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)addrP->addr;
++        if (IN6_IS_ADDR_LINKLOCAL(&sin6->sin6_addr)) {
++            if (sin6->sin6_scope_id == 0) {
++                sin6->sin6_scope_id = (sin6->sin6_addr.s6_addr[2] << 8) |
++                                      sin6->sin6_addr.s6_addr[3];
++            }
++            sin6->sin6_addr.s6_addr[2] = 0;
++            sin6->sin6_addr.s6_addr[3] = 0;
++        }
++    }
++#endif
+ 
+     addrP->family = family;
+     addrP->mask = prefix;
 diff --git a/src/java.base/unix/native/libnet/net_util_md.h b/src/java.base/unix/native/libnet/net_util_md.h
 index f60b1b13a3b..4233808d672 100644
 --- a/src/java.base/unix/native/libnet/net_util_md.h
@@ -3291,6 +3356,105 @@ index 0871371c513..c35475cbdeb 100644
          );
          return ret;
      }
+diff --git a/src/java.base/unix/native/libnio/ch/DatagramChannelImpl.c b/src/java.base/unix/native/libnio/ch/DatagramChannelImpl.c
+index 902a816419d..e5616156dbc 100644
+--- a/src/java.base/unix/native/libnio/ch/DatagramChannelImpl.c
++++ b/src/java.base/unix/native/libnio/ch/DatagramChannelImpl.c
+@@ -72,7 +72,9 @@ Java_sun_nio_ch_DatagramChannelImpl_disconnect0(JNIEnv *env, jclass clazz,
+     // in this check since for __APPLE__ systems, unlike other BSD systems,
+     // we issue a "disconnectx" call (a few lines above),
+     // which isn't expected to return this error code.
+-    if (rv < 0 && errno == EADDRNOTAVAIL)
++    // FreeBSD returns EAFNOSUPPORT for an IPv6 socket that was connected to
++    // an IPv4-mapped address; it has dissolved the association by then.
++    if (rv < 0 && (errno == EADDRNOTAVAIL || errno == EAFNOSUPPORT))
+         rv = errno = 0;
+ #elif defined(_AIX)
+     /* See W. Richard Stevens, "UNIX Network Programming, Volume 1", p. 254:
+diff --git a/src/java.base/unix/native/libnio/ch/NativeThread.c b/src/java.base/unix/native/libnio/ch/NativeThread.c
+index d6d31b2b12b..d0e64a6e7c9 100644
+--- a/src/java.base/unix/native/libnio/ch/NativeThread.c
++++ b/src/java.base/unix/native/libnio/ch/NativeThread.c
+@@ -91,7 +91,9 @@ Java_sun_nio_ch_NativeThread_signal0(JNIEnv *env, jclass cl, jlong thread)
+ 
+ JNIEXPORT jboolean JNICALL
+ Java_sun_nio_ch_NativeThread_supportPendingSignals0(JNIEnv *env, jclass cl) {
+-#if defined(_AIX)
++#if defined(_AIX) || defined(__NetBSD__)
++    /* NetBSD's dup2 waits for the threads that are using the descriptor, and
++     * does not wake one that is writing to a pipe: signal it first. */
+     return JNI_TRUE;
+ #else
+     return JNI_FALSE;
+diff --git a/src/java.base/unix/native/libnio/ch/Net.c b/src/java.base/unix/native/libnio/ch/Net.c
+index 575ccd8f08b..a113bc6e0fd 100644
+--- a/src/java.base/unix/native/libnio/ch/Net.c
++++ b/src/java.base/unix/native/libnio/ch/Net.c
+@@ -858,8 +858,18 @@ Java_sun_nio_ch_Net_shutdown(JNIEnv *env, jclass cl, jobject fdo, jint jhow)
+ {
+     int how = (jhow == sun_nio_ch_Net_SHUT_RD) ? SHUT_RD :
+         (jhow == sun_nio_ch_Net_SHUT_WR) ? SHUT_WR : SHUT_RDWR;
+-    if ((shutdown(fdval(env, fdo), how) < 0) && (errno != ENOTCONN))
++    if ((shutdown(fdval(env, fdo), how) < 0) && (errno != ENOTCONN)) {
++#if defined(__NetBSD__)
++        /* The peer has reset the connection */
++        if (errno == EINVAL)
++            return;
++#elif defined(__OpenBSD__)
++        /* The peer has reset the connection; EINVAL once that was reported */
++        if (errno == ECONNRESET || errno == EINVAL)
++            return;
++#endif
+         handleSocketError(env, errno);
++    }
+ }
+ 
+ JNIEXPORT jint JNICALL
+diff --git a/src/java.base/unix/native/libnio/fs/UnixNativeDispatcher.c b/src/java.base/unix/native/libnio/fs/UnixNativeDispatcher.c
+index 7d7249c2223..1a1d7245aef 100644
+--- a/src/java.base/unix/native/libnio/fs/UnixNativeDispatcher.c
++++ b/src/java.base/unix/native/libnio/fs/UnixNativeDispatcher.c
+@@ -494,6 +494,22 @@ Java_sun_nio_fs_UnixNativeDispatcher_getlinelen(JNIEnv* env, jclass this, jlong
+     return (jint)res;
+ }
+ 
++/**
++ * Returns the error to report for a failed open. Where O_NOFOLLOW meets a
++ * symbolic link, FreeBSD and DragonFly fail with EMLINK and NetBSD with
++ * EFTYPE; the callers look for the ELOOP of POSIX.
++ */
++static int openError(jint oflags, int errnum) {
++#if defined(__FreeBSD__) || defined(__DragonFly__)
++    if ((oflags & O_NOFOLLOW) != 0 && errnum == EMLINK)
++        return ELOOP;
++#elif defined(__NetBSD__)
++    if ((oflags & O_NOFOLLOW) != 0 && errnum == EFTYPE)
++        return ELOOP;
++#endif
++    return errnum;
++}
++
+ JNIEXPORT jint JNICALL
+ Java_sun_nio_fs_UnixNativeDispatcher_open0(JNIEnv* env, jclass this,
+     jlong pathAddress, jint oflags, jint mode)
+@@ -503,7 +519,7 @@ Java_sun_nio_fs_UnixNativeDispatcher_open0(JNIEnv* env, jclass this,
+ 
+     RESTARTABLE(open(path, (int)oflags, (mode_t)mode), fd);
+     if (fd == -1) {
+-        throwUnixException(env, errno);
++        throwUnixException(env, openError(oflags, errno));
+     }
+     return fd;
+ }
+@@ -522,7 +538,7 @@ Java_sun_nio_fs_UnixNativeDispatcher_openat0(JNIEnv* env, jclass this, jint dfd,
+ 
+     RESTARTABLE((*my_openat_func)(dfd, path, (int)oflags, (mode_t)mode), fd);
+     if (fd == -1) {
+-        throwUnixException(env, errno);
++        throwUnixException(env, openError(oflags, errno));
+     }
+     return fd;
+ }
 diff --git a/src/java.desktop/share/native/libawt/java2d/loops/GraphicsPrimitiveMgr.h b/src/java.desktop/share/native/libawt/java2d/loops/GraphicsPrimitiveMgr.h
 index c3a42eee539..f1af5e2f28b 100644
 --- a/src/java.desktop/share/native/libawt/java2d/loops/GraphicsPrimitiveMgr.h

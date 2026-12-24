@@ -223,6 +223,28 @@ h=`hostname`
 getent hosts "$h" > /dev/null 2>&1 || echo "127.0.0.1 $h" >> /etc/hosts
 getent hosts "$h" || echo "$h still does not resolve"
 
+# The tests of java/net and java/nio connect to closed ports by the thousand
+# and send the largest datagram there is.  The kernels answer only some of
+# the first with a reset, and the rest wait for a timeout, and refuse the
+# second by default.
+case "$os" in
+NetBSD|OpenBSD)
+  sysctl -w net.inet.tcp.rstppslimit=-1 || :
+  sysctl -w net.inet.udp.sendspace=65535 || :
+  sysctl -w net.inet.udp.recvspace=131072 || :
+  sysctl -w net.inet6.udp6.sendspace=65535 || :
+  sysctl -w net.inet6.udp6.recvspace=131072 || : ;;
+FreeBSD|DragonFly)
+  sysctl net.inet.icmp.icmplim=0 || :
+  sysctl net.inet.udp.maxdgram=65535 || :
+  sysctl net.inet.udp.recvspace=131072 || : ;;
+esac
+if [ "$os" = OpenBSD ]; then
+  sysctl -w kern.maxfiles=32768 || :
+  ulimit -n 4096 || :
+fi
+echo "open files: `ulimit -n`"
+
 # LargeGatheringWrite writes 3 GB, and build/ is on tmpfs there.
 if [ "$os" = DragonFly ]; then
   echo "java/nio/channels/FileChannel/LargeGatheringWrite.java 0000000 generic-all" >> "$PWD/extra-problems.txt"
