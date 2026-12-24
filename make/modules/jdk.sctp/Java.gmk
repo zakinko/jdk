@@ -55,7 +55,7 @@ endif
 
 ifeq ($(call isTargetOsType, unix), true)
   ifeq ($(call isTargetOs, macosx aix), false)
-    ifeq ($(call isTargetOsEnv, bsd.openbsd), false)
+    ifeq ($(call isTargetOsEnv, bsd.openbsd bsd.netbsd), false)
       # This class is not needed on "unix" because SCTP in Java is supported for that platform
       EXCLUDE_FILES += $(TOPDIR)/src/jdk.sctp/share/classes/sun/nio/ch/sctp/UnsupportedUtil.java
     endif
