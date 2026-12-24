@@ -91,7 +91,9 @@ Java_sun_nio_ch_NativeThread_signal0(JNIEnv *env, jclass cl, jlong thread)
 
 JNIEXPORT jboolean JNICALL
 Java_sun_nio_ch_NativeThread_supportPendingSignals0(JNIEnv *env, jclass cl) {
-#if defined(_AIX)
+#if defined(_AIX) || defined(__NetBSD__)
+    /* NetBSD's dup2 waits for the threads that are using the descriptor, and
+     * does not wake one that is writing to a pipe: signal it first. */
     return JNI_TRUE;
 #else
     return JNI_FALSE;
