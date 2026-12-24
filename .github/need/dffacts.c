@@ -4,10 +4,12 @@
 #include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <err.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <setjmp.h>
 #include <signal.h>
@@ -77,6 +79,49 @@ truncated(const char *path, int touch, int reopen)
 	unlink(path);
 }
 
+/* How far past the end the mapping still reads. */
+static void
+far(const char *path)
+{
+	long ps = sysconf(_SC_PAGESIZE);
+	size_t len = 4 * 1024 * 1024;
+	static char buf[65536];
+	char name[32], *p;
+	size_t i;
+	int fd;
+
+	memset(buf, '1', sizeof(buf));
+	if ((fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600)) == -1)
+		err(1, "%s", path);
+	for (i = 0; i < len; i += sizeof(buf))
+		if (write(fd, buf, sizeof(buf)) != sizeof(buf))
+			err(1, "write");
+	p = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (p == MAP_FAILED)
+		err(1, "mmap");
+	if (ftruncate(fd, 1) == -1)
+		err(1, "ftruncate");
+	printf("%s: 4 MB cut to 1 byte\n", path);
+	for (i = ps; i < len; i *= 2) {
+		snprintf(name, sizeof(name), "page %zu", i / ps);
+		probe(name, p + i);
+	}
+	munmap(p, len);
+	close(fd);
+	unlink(path);
+}
+
+static void
+empty(void)
+{
+	errno = 0;
+	printf("chmod(\"\"): %d", chmod("", 0755));
+	printf(" %s\n", strerror(errno));
+	errno = 0;
+	printf("access(\"\"): %d", access("", F_OK));
+	printf(" %s\n", strerror(errno));
+}
+
 static void
 linger(int secs)
 {
@@ -142,7 +187,9 @@ main(int argc, char **argv)
 		truncated(argv[i], 0, 0);
 		truncated(argv[i], 1, 1);
 		truncated(argv[i], 0, 1);
+		far(argv[i]);
 	}
+	empty();
 	linger(2);
 	linger(32767);
 	linger(65535);

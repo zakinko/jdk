@@ -395,6 +395,8 @@ jobs:
             uname -a; mount
             cc -Wall -Wextra -o dffacts .github/need/dffacts.c
             mkdir -p /mnt/t && mount_tmpfs tmpfs /mnt/t
+            hostname; cat /etc/hosts; getent hosts `hostname` || echo unresolved
+            ifconfig -a; ping -c1 -S 127.0.0.1 127.0.0.1 | head -2
             ./dffacts ./f1 /root/f2 /mnt/t/f3
 
   # DragonFly outside tier1, on the bundles of its last tier1 run.
