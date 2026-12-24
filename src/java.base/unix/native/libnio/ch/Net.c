@@ -858,8 +858,18 @@ Java_sun_nio_ch_Net_shutdown(JNIEnv *env, jclass cl, jobject fdo, jint jhow)
 {
     int how = (jhow == sun_nio_ch_Net_SHUT_RD) ? SHUT_RD :
         (jhow == sun_nio_ch_Net_SHUT_WR) ? SHUT_WR : SHUT_RDWR;
-    if ((shutdown(fdval(env, fdo), how) < 0) && (errno != ENOTCONN))
+    if ((shutdown(fdval(env, fdo), how) < 0) && (errno != ENOTCONN)) {
+#if defined(__NetBSD__)
+        /* The peer has reset the connection */
+        if (errno == EINVAL)
+            return;
+#elif defined(__OpenBSD__)
+        /* The peer has reset the connection; EINVAL once that was reported */
+        if (errno == ECONNRESET || errno == EINVAL)
+            return;
+#endif
         handleSocketError(env, errno);
+    }
 }
 
 JNIEXPORT jint JNICALL
