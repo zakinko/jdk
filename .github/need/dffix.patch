@@ -3471,6 +3471,23 @@ index f6cd108ff49..4752ccf4894 100644
      }
  
      public OutputStream getOutputStream() {
+diff --git a/src/java.base/unix/native/libjava/path_util.c b/src/java.base/unix/native/libjava/path_util.c
+index e75bf6bc90c..e5869af414b 100644
+--- a/src/java.base/unix/native/libjava/path_util.c
++++ b/src/java.base/unix/native/libjava/path_util.c
+@@ -28,6 +28,12 @@
+ #if !defined(_ALLBSD_SOURCE)
+ #include <alloca.h>
+ #endif
++#if defined(__NetBSD__) && !defined(alloca)
++/* NetBSD's <stdlib.h> only prototypes alloca(), and with -std=c11 the
++   compiler calls libc's function, which breaks a frame it did not know
++   would move. */
++#define alloca(size) __builtin_alloca(size)
++#endif
+ 
+ #include "path_util.h"
+ 
 diff --git a/src/java.base/unix/native/libjsig/jsig.c b/src/java.base/unix/native/libjsig/jsig.c
 index 5dfc56208c1..c25640093dd 100644
 --- a/src/java.base/unix/native/libjsig/jsig.c

@@ -219,6 +219,7 @@ fi
 # The guest's own name has to resolve; getLocalHost() is what much of
 # java/net starts with.  A machine set up by hand has it in /etc/hosts.
 h=`hostname`
+[ -n "$h" ] || { h=guest; hostname $h; }	# the DragonFly image has none
 getent hosts "$h" > /dev/null 2>&1 || echo "127.0.0.1 $h" >> /etc/hosts
 getent hosts "$h" || echo "$h still does not resolve"
 

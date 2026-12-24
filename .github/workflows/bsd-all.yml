@@ -475,10 +475,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: netbsd, variant: fix, release: '10.1', suite: 'test/jdk/java/net/SctpSanity.java test/jdk/java/net/InetAddress/IsReachableViaLoopbackTest.java test/jdk/java/net/Inet4Address/PingThis.java test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java'}
-          - {os: freebsd, variant: fix, release: '15.1', suite: 'test/jdk/java/net/SctpSanity.java test/jdk/java/net/InetAddress/IsReachableViaLoopbackTest.java test/jdk/java/net/Inet4Address/PingThis.java test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java'}
-          - {os: openbsd, variant: fix, release: '7.9', suite: 'test/jdk/java/net/SctpSanity.java test/jdk/java/net/InetAddress/IsReachableViaLoopbackTest.java test/jdk/java/net/Inet4Address/PingThis.java test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java'}
-          - {os: dragonfly, variant: dffix, release: '6.4.2', suite: 'test/jdk/java/net/SctpSanity.java test/jdk/java/net/InetAddress/IsReachableViaLoopbackTest.java test/jdk/java/net/Inet4Address/PingThis.java test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java'}
+          - {os: netbsd, variant: fix, release: '10.1', suite: 'test/jdk/java/net/SctpSanity.java test/jdk/java/net/InetAddress/IsReachableViaLoopbackTest.java test/jdk/java/net/Inet4Address/PingThis.java test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java test/jdk/java/io/File/Mkdir.java test/jdk/java/io/pathNames/GeneralSolaris.java'}
+          - {os: freebsd, variant: fix, release: '15.1', suite: 'test/jdk/java/net/SctpSanity.java test/jdk/java/net/InetAddress/IsReachableViaLoopbackTest.java test/jdk/java/net/Inet4Address/PingThis.java test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java test/jdk/java/io/File/Mkdir.java test/jdk/java/io/pathNames/GeneralSolaris.java'}
+          - {os: openbsd, variant: fix, release: '7.9', suite: 'test/jdk/java/net/SctpSanity.java test/jdk/java/net/InetAddress/IsReachableViaLoopbackTest.java test/jdk/java/net/Inet4Address/PingThis.java test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java test/jdk/java/io/File/Mkdir.java test/jdk/java/io/pathNames/GeneralSolaris.java'}
+          - {os: dragonfly, variant: dffix, release: '6.4.2', suite: 'test/jdk/java/net/SctpSanity.java test/jdk/java/net/InetAddress/IsReachableViaLoopbackTest.java test/jdk/java/net/Inet4Address/PingThis.java test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java test/jdk/java/io/File/Mkdir.java test/jdk/java/io/pathNames/GeneralSolaris.java'}
     uses: ./.github/workflows/need-test.yml
     with:
       suite: ${{ matrix.suite }}
