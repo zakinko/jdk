@@ -2375,7 +2375,7 @@ index 00000000000..54a43a3e254
 +  return cache_line_size();
 +}
 diff --git a/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp b/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp
-index 84c8230c641..ddd826780aa 100644
+index 84c8230c641..0bc97f6396d 100644
 --- a/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp
 +++ b/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp
 @@ -89,7 +89,7 @@
@@ -2387,6 +2387,32 @@ index 84c8230c641..ddd826780aa 100644
  # define context_trapno uc_mcontext.mc_trapno
  # define context_pc uc_mcontext.mc_rip
  # define context_sp uc_mcontext.mc_rsp
+@@ -420,6 +420,13 @@ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
+       // Catching SIGBUS here prevents the implicit SIGBUS null check below from
+       // being called, so only do so if the implicit null check is not necessary.
+       } else if (sig == SIGBUS && !MacroAssembler::uses_implicit_null_check(info->si_addr)) {
++#elif defined(__DragonFly__)
++      // DragonFly's trap() turns every user page fault into SIGSEGV, so a
++      // read past the end of a truncated mapped file arrives as
++      // SIGSEGV/SEGV_ACCERR, never SIGBUS.  The protected page of an
++      // implicit null check gives SEGV_ACCERR too; leave that one alone.
++      } else if ((sig == SIGBUS || (sig == SIGSEGV && info->si_code == SEGV_ACCERR)) &&
++                 !MacroAssembler::uses_implicit_null_check(info->si_addr)) {
+ #else
+       } else if (sig == SIGBUS /* && info->si_code == BUS_OBJERR */) {
+ #endif
+@@ -475,7 +482,11 @@ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
+       }
+     } else if ((thread->thread_state() == _thread_in_vm ||
+                 thread->thread_state() == _thread_in_native) &&
++#ifdef __DragonFly__
++               (sig == SIGBUS || (sig == SIGSEGV && info->si_code == SEGV_ACCERR)) &&
++#else
+                sig == SIGBUS && /* info->si_code == BUS_OBJERR && */
++#endif
+                thread->doing_unsafe_access()) {
+         address next_pc = Assembler::locate_next_instruction(pc);
+         if (UnsafeMemoryAccess::contains_pc(pc)) {
 diff --git a/src/hotspot/os_cpu/bsd_zero/atomicAccess_bsd_zero.hpp b/src/hotspot/os_cpu/bsd_zero/atomicAccess_bsd_zero.hpp
 index ef2a12f143d..ef9a581b744 100644
 --- a/src/hotspot/os_cpu/bsd_zero/atomicAccess_bsd_zero.hpp

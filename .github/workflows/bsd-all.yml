@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, redo, cpu, openjdk, clean, dffacts, dftier2, fix, hunt, or all'
+        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, redo, cpu, openjdk, clean, dffacts, dftier2, fix, hunt, far, or all'
         required: false
         default: 'all'
 
@@ -52,7 +52,7 @@ jobs:
       targets: '{"include": [{"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-tree-x86_64-netbsd", "variant": "tree"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "rt-tree-x86_64-freebsd", "variant": "tree"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-noruntime-x86_64-netbsd", "variant": "noruntime"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "rt-noruntime-x86_64-freebsd", "variant": "noruntime"}]}'
 
   rt-jtreg:
-    if: inputs.variant == 'runtime' || inputs.variant == 'dragonfly' || inputs.variant == 'round2' || inputs.variant == 'redo' || inputs.variant == 'clean' || inputs.variant == 'dftier2' || inputs.variant == 'fix' || inputs.variant == 'hunt'
+    if: inputs.variant == 'runtime' || inputs.variant == 'dragonfly' || inputs.variant == 'round2' || inputs.variant == 'redo' || inputs.variant == 'clean' || inputs.variant == 'dftier2' || inputs.variant == 'fix' || inputs.variant == 'hunt' || inputs.variant == 'far'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -487,3 +487,26 @@ jobs:
       platform: rt-${{ matrix.variant }}-x86_64-${{ matrix.os }}
       release: ${{ matrix.release }}
       minutes: 240
+
+  # A mapping read far past the end of a truncated file, with the VM's
+  # DragonFly SEGV_ACCERR case (dftree) and without it (dfclean).
+  far:
+    needs: rt-jtreg
+    if: inputs.variant == 'far'
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {variant: dftreefar, platform: bsd-x86_64-dragonfly, run: '51263004154'}
+          - {variant: dfcleanfar, platform: rt-dfclean-x86_64-dragonfly, run: '51385376321'}
+    uses: ./.github/workflows/need-test.yml
+    with:
+      suite: test/jdk/java/nio/MappedByteBuffer/TruncatedFar.java
+      variant: ${{ matrix.variant }}
+      target-os: dragonfly
+      platform: ${{ matrix.platform }}
+      release: '6.4.2'
+      bundles-run: ${{ matrix.run }}
