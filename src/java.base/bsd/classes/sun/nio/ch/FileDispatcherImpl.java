@@ -27,9 +27,23 @@ package sun.nio.ch;
 
 import java.io.FileDescriptor;
 
+import jdk.internal.util.StaticProperty;
+
 class FileDispatcherImpl extends UnixFileDispatcherImpl {
+    private static final boolean IS_OPENBSD =
+        "OpenBSD".equals(StaticProperty.osName());
+
     FileDispatcherImpl() {
         super();
+    }
+
+    /**
+     * OpenBSD holds the vnode locked over a write, and a page fault on a
+     * mapping of the same file then fails the write with EFAULT.
+     */
+    @Override
+    boolean canWriteFromMapOfSameFile() {
+        return !IS_OPENBSD;
     }
 
     // FIXME: Should contain the BSD implementation of FileDispatcher

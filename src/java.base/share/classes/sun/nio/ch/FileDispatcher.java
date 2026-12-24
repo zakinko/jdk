@@ -73,6 +73,13 @@ abstract class FileDispatcher extends NativeDispatcher {
 
     abstract boolean canTransferToFromOverlappedMap();
 
+    /**
+     * Returns true if a file can be written from a mapping of the same file.
+     */
+    boolean canWriteFromMapOfSameFile() {
+        return true;
+    }
+
     abstract long allocationGranularity();
 
     abstract long map(FileDescriptor fd, int prot, long position, long length,

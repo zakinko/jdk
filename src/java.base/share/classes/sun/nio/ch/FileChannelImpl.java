@@ -861,6 +861,10 @@ public class FileChannelImpl
         if (!((target instanceof FileChannelImpl) || isSelChImpl))
             return IOStatus.UNSUPPORTED_CASE;
 
+        // two channels may be open to one file
+        if (!isSelChImpl && !nd.canWriteFromMapOfSameFile())
+            return IOStatus.UNSUPPORTED_CASE;
+
         if (target == this) {
             long posThis = position();
             if ((posThis - count + 1 <= position)
@@ -1040,6 +1044,10 @@ public class FileChannelImpl
         throws IOException
     {
         if (count < MAPPED_TRANSFER_THRESHOLD)
+            return IOStatus.UNSUPPORTED_CASE;
+
+        // two channels may be open to one file
+        if (!nd.canWriteFromMapOfSameFile())
             return IOStatus.UNSUPPORTED_CASE;
 
         synchronized (src.positionLock) {
