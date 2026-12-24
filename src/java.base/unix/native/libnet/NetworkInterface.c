@@ -966,6 +966,21 @@ static netif *addif(JNIEnv *env, int sock, const char *if_name, netif *ifs,
     CHECKED_MALLOC3(addrP, netaddr *, sizeof(netaddr) + 2 * addr_size);
     addrP->addr = (struct sockaddr *)((char *)addrP + sizeof(netaddr));
     memcpy(addrP->addr, ifr_addrP, addr_size);
+#if defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
+    // The kernel keeps the interface index in the second 16 bits of a link
+    // local address, and getifaddrs() hands it out that way.
+    if (family == AF_INET6) {
+        struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)addrP->addr;
+        if (IN6_IS_ADDR_LINKLOCAL(&sin6->sin6_addr)) {
+            if (sin6->sin6_scope_id == 0) {
+                sin6->sin6_scope_id = (sin6->sin6_addr.s6_addr[2] << 8) |
+                                      sin6->sin6_addr.s6_addr[3];
+            }
+            sin6->sin6_addr.s6_addr[2] = 0;
+            sin6->sin6_addr.s6_addr[3] = 0;
+        }
+    }
+#endif
 
     addrP->family = family;
     addrP->mask = prefix;
