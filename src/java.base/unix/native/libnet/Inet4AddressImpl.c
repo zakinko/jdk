@@ -420,6 +420,15 @@ ping4(JNIEnv *env, jint fd, SOCKETADDRESS *sa, SOCKETADDRESS *netif,
             if (errno != EINVAL && errno != EHOSTUNREACH) {
                 NET_ThrowNew(env, errno, "Can't send ICMP packet");
             }
+#elif defined(_ALLBSD_SOURCE)
+            /*
+             * A packet from 127/8 must not leave the loopback interface, and
+             * sendto fails with EADDRNOTAVAIL when it would.  The address
+             * is not reachable that way; tcp_ping4 answers the same.
+             */
+            if (errno != EADDRNOTAVAIL) {
+                NET_ThrowNew(env, errno, "Can't send ICMP packet");
+            }
 #else
             NET_ThrowNew(env, errno, "Can't send ICMP packet");
 #endif
