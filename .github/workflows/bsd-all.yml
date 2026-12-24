@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, redo, cpu, openjdk, clean, dffacts, dftier2, or all'
+        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, redo, cpu, openjdk, clean, dffacts, dftier2, fix, hunt, or all'
         required: false
         default: 'all'
 
@@ -52,7 +52,7 @@ jobs:
       targets: '{"include": [{"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-tree-x86_64-netbsd", "variant": "tree"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "rt-tree-x86_64-freebsd", "variant": "tree"}, {"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-noruntime-x86_64-netbsd", "variant": "noruntime"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "rt-noruntime-x86_64-freebsd", "variant": "noruntime"}]}'
 
   rt-jtreg:
-    if: inputs.variant == 'runtime' || inputs.variant == 'dragonfly' || inputs.variant == 'round2' || inputs.variant == 'redo' || inputs.variant == 'clean' || inputs.variant == 'dftier2'
+    if: inputs.variant == 'runtime' || inputs.variant == 'dragonfly' || inputs.variant == 'round2' || inputs.variant == 'redo' || inputs.variant == 'clean' || inputs.variant == 'dftier2' || inputs.variant == 'fix' || inputs.variant == 'hunt'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -423,4 +423,67 @@ jobs:
       platform: bsd-x86_64-dragonfly
       release: '6.4.2'
       bundles-run: '51263004154'
+      minutes: 240
+
+  # java/net, java/nio and java/io on the bundles of the clean run.
+  hunt:
+    needs: rt-jtreg
+    if: inputs.variant == 'hunt'
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: netbsd, variant: clean, release: '10.1', suite: 'test/jdk/java/net/SctpSanity.java test/jdk/java/net/InetAddress/IsReachableViaLoopbackTest.java test/jdk/java/net/Inet4Address/PingThis.java test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java'}
+          - {os: netbsd, variant: clean, release: '10.1', suite: 'test/jdk:jdk_net'}
+          - {os: netbsd, variant: clean, release: '10.1', suite: 'test/jdk:jdk_nio'}
+          - {os: netbsd, variant: clean, release: '10.1', suite: 'test/jdk:jdk_io'}
+          - {os: freebsd, variant: clean, release: '15.1', suite: 'test/jdk/java/net/SctpSanity.java test/jdk/java/net/InetAddress/IsReachableViaLoopbackTest.java test/jdk/java/net/Inet4Address/PingThis.java test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java'}
+          - {os: freebsd, variant: clean, release: '15.1', suite: 'test/jdk:jdk_net'}
+          - {os: freebsd, variant: clean, release: '15.1', suite: 'test/jdk:jdk_nio'}
+          - {os: freebsd, variant: clean, release: '15.1', suite: 'test/jdk:jdk_io'}
+          - {os: openbsd, variant: clean, release: '7.9', suite: 'test/jdk/java/net/SctpSanity.java test/jdk/java/net/InetAddress/IsReachableViaLoopbackTest.java test/jdk/java/net/Inet4Address/PingThis.java test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java'}
+          - {os: openbsd, variant: clean, release: '7.9', suite: 'test/jdk:jdk_net'}
+          - {os: openbsd, variant: clean, release: '7.9', suite: 'test/jdk:jdk_nio'}
+          - {os: openbsd, variant: clean, release: '7.9', suite: 'test/jdk:jdk_io'}
+          - {os: dragonfly, variant: dfclean, release: '6.4.2', suite: 'test/jdk/java/net/SctpSanity.java test/jdk/java/net/InetAddress/IsReachableViaLoopbackTest.java test/jdk/java/net/Inet4Address/PingThis.java test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java'}
+          - {os: dragonfly, variant: dfclean, release: '6.4.2', suite: 'test/jdk:jdk_net'}
+          - {os: dragonfly, variant: dfclean, release: '6.4.2', suite: 'test/jdk:jdk_nio'}
+    uses: ./.github/workflows/need-test.yml
+    with:
+      suite: ${{ matrix.suite }}
+      variant: ${{ matrix.variant }}
+      target-os: ${{ matrix.os }}
+      platform: rt-${{ matrix.variant }}-x86_64-${{ matrix.os }}
+      release: ${{ matrix.release }}
+      minutes: 240
+      bundles-run: '51385376321'
+
+  fix-build:
+    if: inputs.variant == 'fix'
+    uses: ./.github/workflows/build-bsd.yml
+    with:
+      variant: fix
+      targets: '{"include": [{"target-os": "netbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-netbsd", "conf-name": "rt-fix-x86_64-netbsd", "variant": "fix"}, {"target-os": "freebsd", "arch": "x86_64", "target-triple": "x86_64-unknown-freebsd15.1", "conf-name": "rt-fix-x86_64-freebsd", "variant": "fix"}, {"target-os": "openbsd", "arch": "x86_64", "target-triple": "x86_64-unknown-openbsd7.9", "conf-name": "rt-fix-x86_64-openbsd", "variant": "fix"}, {"target-os": "dragonfly", "arch": "x86_64", "target-triple": "x86_64-unknown-dragonfly", "conf-name": "rt-dffix-x86_64-dragonfly", "variant": "dffix"}]}'
+
+  fix-test:
+    needs: [fix-build, rt-jtreg]
+    if: ${{ !cancelled() && inputs.variant == 'fix' && needs.rt-jtreg.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: netbsd, variant: fix, release: '10.1', suite: 'test/jdk/java/net/SctpSanity.java test/jdk/java/net/InetAddress/IsReachableViaLoopbackTest.java test/jdk/java/net/Inet4Address/PingThis.java test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java'}
+          - {os: freebsd, variant: fix, release: '15.1', suite: 'test/jdk/java/net/SctpSanity.java test/jdk/java/net/InetAddress/IsReachableViaLoopbackTest.java test/jdk/java/net/Inet4Address/PingThis.java test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java'}
+          - {os: openbsd, variant: fix, release: '7.9', suite: 'test/jdk/java/net/SctpSanity.java test/jdk/java/net/InetAddress/IsReachableViaLoopbackTest.java test/jdk/java/net/Inet4Address/PingThis.java test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java'}
+          - {os: dragonfly, variant: dffix, release: '6.4.2', suite: 'test/jdk/java/net/SctpSanity.java test/jdk/java/net/InetAddress/IsReachableViaLoopbackTest.java test/jdk/java/net/Inet4Address/PingThis.java test/jdk/jdk/internal/util/OSTest.java test/jdk/java/nio/channels/AsyncCloseAndInterrupt.java'}
+    uses: ./.github/workflows/need-test.yml
+    with:
+      suite: ${{ matrix.suite }}
+      variant: ${{ matrix.variant }}
+      target-os: ${{ matrix.os }}
+      platform: rt-${{ matrix.variant }}-x86_64-${{ matrix.os }}
+      release: ${{ matrix.release }}
       minutes: 240

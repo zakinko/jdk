@@ -94,18 +94,17 @@ index fca7eb8f49e..49758775abb 100644
      # mapped memory pages
      UTIL_REQUIRE_PROGS(PAXCTL, paxctl)
 diff --git a/make/autoconf/build-performance.m4 b/make/autoconf/build-performance.m4
-index 9b01fe31ece..b43714f63fc 100644
+index 9b01fe31ece..176dacda914 100644
 --- a/make/autoconf/build-performance.m4
 +++ b/make/autoconf/build-performance.m4
-@@ -72,8 +72,13 @@ AC_DEFUN([BPERF_CHECK_MEMORY_SIZE],
+@@ -72,8 +72,12 @@ AC_DEFUN([BPERF_CHECK_MEMORY_SIZE],
      MEMORY_SIZE=`/usr/sbin/prtconf 2> /dev/null | grep "^Memory [[Ss]]ize" | awk '{ print [$]3 }'`
      FOUND_MEM=yes
    elif test -x /sbin/sysctl; then
 -    # Looks like a BSD system
 -    MEMORY_SIZE=`/sbin/sysctl -n hw.physmem`
-+    # Looks like a BSD system.  NetBSD and OpenBSD wrap hw.physmem at 4 GB
-+    # and keep the whole figure in hw.physmem64.  FreeBSD and DragonFly have
-+    # only hw.physmem, and it is wide enough there.
++    # Looks like a BSD system.  On NetBSD hw.physmem is -1 when the memory
++    # size does not fit in an int, and hw.physmem64 has the real value.
 +    MEMORY_SIZE=`/sbin/sysctl -n hw.physmem64 2> /dev/null`
 +    if test "x$MEMORY_SIZE" = x; then
 +      MEMORY_SIZE=`/sbin/sysctl -n hw.physmem`
@@ -428,19 +427,6 @@ index 29001e09bd0..406685cf031 100644
      else
        SetExecutableOrigin = \
            -Wl,-rpath,\$(DOLLAR)ORIGIN$1
-diff --git a/make/common/TestFilesCompilation.gmk b/make/common/TestFilesCompilation.gmk
-index dd02d90c537..962ea562878 100644
---- a/make/common/TestFilesCompilation.gmk
-+++ b/make/common/TestFilesCompilation.gmk
-@@ -115,7 +115,7 @@ define SetupTestFilesCompilationBody
-         DISABLED_WARNINGS_gcc := format undef unused-but-set-variable \
-             unused-const-variable unused-function unused-value \
-             unused-variable, \
--        DISABLED_WARNINGS_clang := format-nonliteral \
-+        DISABLED_WARNINGS_clang := format format-nonliteral \
-             missing-field-initializers sometimes-uninitialized undef \
-             unused-but-set-variable unused-function unused-variable, \
-         DISABLED_WARNINGS_microsoft := 4189, \
 diff --git a/make/common/native/Link.gmk b/make/common/native/Link.gmk
 index 87881b8bbdd..f192afb8b10 100644
 --- a/make/common/native/Link.gmk
@@ -538,7 +524,7 @@ index d11f6fb90c9..6ab9763c922 100644
  
    TARGETS += $(BUILD_LIBFREETYPE)
 diff --git a/make/modules/jdk.sctp/Java.gmk b/make/modules/jdk.sctp/Java.gmk
-index 7ff14519f8d..3debcc22c36 100644
+index 7ff14519f8d..14e15de4cdb 100644
 --- a/make/modules/jdk.sctp/Java.gmk
 +++ b/make/modules/jdk.sctp/Java.gmk
 @@ -47,7 +47,7 @@ ifeq ($(call isTargetOs, aix), true)
@@ -550,6 +536,15 @@ index 7ff14519f8d..3debcc22c36 100644
    EXCLUDE_FILES += $(SCTP_IMPL_CLASSES)
    ## WORKAROUND need to provide Impl classes that throw UnsupportedOperationException
    SRC_SUBDIRS += macosx/classes
+@@ -55,7 +55,7 @@ endif
+ 
+ ifeq ($(call isTargetOsType, unix), true)
+   ifeq ($(call isTargetOs, macosx aix), false)
+-    ifeq ($(call isTargetOsEnv, bsd.openbsd), false)
++    ifeq ($(call isTargetOsEnv, bsd.openbsd bsd.netbsd bsd.dragonfly), false)
+       # This class is not needed on "unix" because SCTP in Java is supported for that platform
+       EXCLUDE_FILES += $(TOPDIR)/src/jdk.sctp/share/classes/sun/nio/ch/sctp/UnsupportedUtil.java
+     endif
 diff --git a/make/test/JtregNativeHotspot.gmk b/make/test/JtregNativeHotspot.gmk
 index cc05c3e886b..4ef235ccf93 100644
 --- a/make/test/JtregNativeHotspot.gmk
@@ -700,49 +695,21 @@ index a7baa77dc73..ecc973c296c 100644
    }
  }
 diff --git a/src/hotspot/os/bsd/decoder_bsd.cpp b/src/hotspot/os/bsd/decoder_bsd.cpp
-index 36536f642cd..5caca199efb 100644
+index 36536f642cd..b9a009435e9 100644
 --- a/src/hotspot/os/bsd/decoder_bsd.cpp
 +++ b/src/hotspot/os/bsd/decoder_bsd.cpp
-@@ -49,9 +49,12 @@ bool ElfDecoder::demangle(const char* symbol, char *buf, int buflen) {
+@@ -49,9 +49,10 @@ bool ElfDecoder::demangle(const char* symbol, char *buf, int buflen) {
    // __cxa_demangle will return a pointer and a status of 0 regardless
    // of whether we pass in a mangled name or not, but it will barf out
    // a meaningless string if the symbol is not mangled. So we only pass
 -  // mangled names on to __cxa_demangle.
-+  // mangled names on to __cxa_demangle.  Only an Itanium mangled name
-+  // starts _Z; testing the two characters with && let thread_start and
-+  // every other C symbol through, and FreeBSD's demangler answers those
-+  // with "operator->", "char" and the like.
++  // mangled names on to __cxa_demangle.  These start with _Z; without that
++  // check FreeBSD's demangler turns thread_start into "unsigned short".
    auto symlen = strlen(symbol);
 -  if (symlen < 2 || (symbol[0] != '_' && symbol[1] != 'Z')) {
 +  if (symlen < 2 || (symbol[0] != '_' || symbol[1] != 'Z')) {
      return false;
    }
- 
-diff --git a/src/hotspot/os/bsd/osThread_bsd.cpp b/src/hotspot/os/bsd/osThread_bsd.cpp
-index 5ef0423af13..3f28a958bf5 100644
---- a/src/hotspot/os/bsd/osThread_bsd.cpp
-+++ b/src/hotspot/os/bsd/osThread_bsd.cpp
-@@ -24,6 +24,7 @@
- 
- #include "memory/allocation.hpp"
- #include "runtime/mutex.hpp"
-+#include "runtime/os.hpp"
- #include "runtime/osThread.hpp"
- 
- #include <signal.h>
-@@ -55,6 +56,13 @@ void OSThread::set_unique_thread_id() {
-   mach_port_deallocate(mach_task_self(), mach_thread_port);
- 
-   _unique_thread_id = m_ident_info.thread_id;
-+#else
-+  // The other BSDs have no second identifier to correlate: the kernel's own
-+  // id is the one ptrace(2) and the core file's per-thread notes use, and it
-+  // is what os::current_thread_id() answers with.  Leaving this at 0 asked
-+  // the agent for thread 0's registers for every thread, so a thread running
-+  // Java code came out with no frames at all.
-+  _unique_thread_id = (uint64_t)os::current_thread_id();
- #endif
- }
  
 diff --git a/src/hotspot/os/bsd/os_bsd.cpp b/src/hotspot/os/bsd/os_bsd.cpp
 index f64dbb348b0..ead50d19276 100644
@@ -1054,37 +1021,18 @@ index 12132396529..5c17dc16d4e 100644
  }
  
  CPUPerformanceInterface::CPUPerformanceInterface() {
-diff --git a/src/hotspot/os/posix/gc/z/zVirtualMemoryManager_posix.cpp b/src/hotspot/os/posix/gc/z/zVirtualMemoryManager_posix.cpp
-index 89bde0557ec..1ed0f90d667 100644
---- a/src/hotspot/os/posix/gc/z/zVirtualMemoryManager_posix.cpp
-+++ b/src/hotspot/os/posix/gc/z/zVirtualMemoryManager_posix.cpp
-@@ -30,6 +30,12 @@
- 
- #include <sys/mman.h>
- 
-+#ifndef MAP_NORESERVE
-+  // FreeBSD never implemented it and dropped the name in 11; its
-+  // <sys/mman.h> keeps the bit as MAP_RESERVED0040.
-+  #define MAP_NORESERVE 0
-+#endif
-+
- void ZVirtualMemoryReserver::pd_register_callbacks(ZVirtualMemoryRegistry* registry) {
-   // Does nothing
- }
 diff --git a/src/hotspot/os/posix/os_posix.cpp b/src/hotspot/os/posix/os_posix.cpp
-index d7e52d8ffcb..1d2cdc5aec5 100644
+index d7e52d8ffcb..d830326edbb 100644
 --- a/src/hotspot/os/posix/os_posix.cpp
 +++ b/src/hotspot/os/posix/os_posix.cpp
-@@ -446,6 +446,17 @@ static int util_posix_fallocate(int fd, off_t offset, off_t len) {
+@@ -446,6 +446,15 @@ static int util_posix_fallocate(int fd, off_t offset, off_t len) {
      return ftruncate(fd, offset + len);
    }
    return 0;
 +#elif defined(_BSDONLY_SOURCE)
-+  // NetBSD and FreeBSD answer EOPNOTSUPP for a file system that cannot
-+  // preallocate -- FFS is one -- rather than filling the range in
-+  // themselves the way glibc does.  ftruncate still gives a file of the
-+  // right size; what is lost is the guarantee that the space is there,
-+  // which is the same trade macOS makes above when F_PREALLOCATE fails.
++  // NetBSD returns EOPNOTSUPP on a file system that cannot preallocate,
++  // and FFS is one.  Set the file size without reserving the blocks, as
++  // macOS does above when F_PREALLOCATE fails.
 +  int ret = posix_fallocate(fd, offset, len);
 +  if (ret == EOPNOTSUPP || ret == EINVAL || ret == ENODEV) {
 +    return ftruncate(fd, offset + len) == 0 ? 0 : errno;
@@ -1093,7 +1041,7 @@ index d7e52d8ffcb..1d2cdc5aec5 100644
  #else
    return posix_fallocate(fd, offset, len);
  #endif
-@@ -1032,6 +1043,23 @@ void os::infinite_sleep() {
+@@ -1032,6 +1041,23 @@ void os::infinite_sleep() {
  void os::naked_short_nanosleep(jlong ns) {
    struct timespec req;
    assert(ns > -1 && ns < NANOUNITS, "Un-interruptable sleep, short time use only");
@@ -2427,7 +2375,7 @@ index 00000000000..54a43a3e254
 +  return cache_line_size();
 +}
 diff --git a/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp b/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp
-index 84c8230c641..0bc97f6396d 100644
+index 84c8230c641..ddd826780aa 100644
 --- a/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp
 +++ b/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp
 @@ -89,7 +89,7 @@
@@ -2439,32 +2387,6 @@ index 84c8230c641..0bc97f6396d 100644
  # define context_trapno uc_mcontext.mc_trapno
  # define context_pc uc_mcontext.mc_rip
  # define context_sp uc_mcontext.mc_rsp
-@@ -420,6 +420,13 @@ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
-       // Catching SIGBUS here prevents the implicit SIGBUS null check below from
-       // being called, so only do so if the implicit null check is not necessary.
-       } else if (sig == SIGBUS && !MacroAssembler::uses_implicit_null_check(info->si_addr)) {
-+#elif defined(__DragonFly__)
-+      // DragonFly's trap() turns every user page fault into SIGSEGV, so a
-+      // read past the end of a truncated mapped file arrives as
-+      // SIGSEGV/SEGV_ACCERR, never SIGBUS.  The protected page of an
-+      // implicit null check gives SEGV_ACCERR too; leave that one alone.
-+      } else if ((sig == SIGBUS || (sig == SIGSEGV && info->si_code == SEGV_ACCERR)) &&
-+                 !MacroAssembler::uses_implicit_null_check(info->si_addr)) {
- #else
-       } else if (sig == SIGBUS /* && info->si_code == BUS_OBJERR */) {
- #endif
-@@ -475,7 +482,11 @@ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
-       }
-     } else if ((thread->thread_state() == _thread_in_vm ||
-                 thread->thread_state() == _thread_in_native) &&
-+#ifdef __DragonFly__
-+               (sig == SIGBUS || (sig == SIGSEGV && info->si_code == SEGV_ACCERR)) &&
-+#else
-                sig == SIGBUS && /* info->si_code == BUS_OBJERR && */
-+#endif
-                thread->doing_unsafe_access()) {
-         address next_pc = Assembler::locate_next_instruction(pc);
-         if (UnsafeMemoryAccess::contains_pc(pc)) {
 diff --git a/src/hotspot/os_cpu/bsd_zero/atomicAccess_bsd_zero.hpp b/src/hotspot/os_cpu/bsd_zero/atomicAccess_bsd_zero.hpp
 index ef2a12f143d..ef9a581b744 100644
 --- a/src/hotspot/os_cpu/bsd_zero/atomicAccess_bsd_zero.hpp
@@ -2655,7 +2577,7 @@ index 1c392494137..49692ca1db7 100644
        } else {
          st->print("\\x%02x", ((unsigned int)*c) & 0xff);
 diff --git a/src/hotspot/share/code/aotCodeCache.cpp b/src/hotspot/share/code/aotCodeCache.cpp
-index be63cc79b2a..bf6b356c2c6 100644
+index be63cc79b2a..8e671d1cdf9 100644
 --- a/src/hotspot/share/code/aotCodeCache.cpp
 +++ b/src/hotspot/share/code/aotCodeCache.cpp
 @@ -53,6 +53,7 @@
@@ -2689,6 +2611,29 @@ index be63cc79b2a..bf6b356c2c6 100644
  
  template <typename T>
  bool check_config(T saved, T current, const char* name) {
+@@ -968,17 +972,18 @@ inline void print_config_value(outputStream* st, const char* name, address value
+   st->print_cr("%p", value);
+ }
+ 
+-#ifdef _LP64
+-inline void print_config_value(outputStream* st, const char* name, intx value) {
++// See log_config_mismatch.
++template <typename T, ENABLE_IF(std::is_same<T, intx>::value && !std::is_same<intx, int>::value)>
++inline void print_config_value(outputStream* st, const char* name, T value) {
+   print_config_prefix(st, name);
+   st->print_cr("%zd", value);
+ }
+ 
+-inline void print_config_value(outputStream* st, const char* name, uintx value) {
++template <typename T, ENABLE_IF(std::is_same<T, uintx>::value && !std::is_same<uintx, uint>::value)>
++inline void print_config_value(outputStream* st, const char* name, T value) {
+   print_config_prefix(st, name);
+   st->print_cr("%zu", value);
+ }
+-#endif
+ 
+ void AOTCodeCache::Config::print_on(outputStream* st, bool actual_jvm_setting) const {
+ #define AOTCODECACHE_LOG_VAR(type, name) \
 diff --git a/src/hotspot/share/code/codeCache.cpp b/src/hotspot/share/code/codeCache.cpp
 index 0236ea9bc44..bd213b8aaf3 100644
 --- a/src/hotspot/share/code/codeCache.cpp
@@ -3539,6 +3484,26 @@ index 5dfc56208c1..c25640093dd 100644
    int res;
    bool sigused;
    struct sigaction oldAct;
+diff --git a/src/java.base/unix/native/libnet/Inet4AddressImpl.c b/src/java.base/unix/native/libnet/Inet4AddressImpl.c
+index 0f8b4907985..83d2251458f 100644
+--- a/src/java.base/unix/native/libnet/Inet4AddressImpl.c
++++ b/src/java.base/unix/native/libnet/Inet4AddressImpl.c
+@@ -420,6 +420,15 @@ ping4(JNIEnv *env, jint fd, SOCKETADDRESS *sa, SOCKETADDRESS *netif,
+             if (errno != EINVAL && errno != EHOSTUNREACH) {
+                 NET_ThrowNew(env, errno, "Can't send ICMP packet");
+             }
++#elif defined(_ALLBSD_SOURCE)
++            /*
++             * A packet from 127/8 must not leave the loopback interface, and
++             * sendto fails with EADDRNOTAVAIL when it would.  The address
++             * is not reachable that way; tcp_ping4 answers the same.
++             */
++            if (errno != EADDRNOTAVAIL) {
++                NET_ThrowNew(env, errno, "Can't send ICMP packet");
++            }
+ #else
+             NET_ThrowNew(env, errno, "Can't send ICMP packet");
+ #endif
 diff --git a/src/java.base/unix/native/libnet/NetworkInterface.c b/src/java.base/unix/native/libnet/NetworkInterface.c
 index a5d6c656451..28fd76e6fe0 100644
 --- a/src/java.base/unix/native/libnet/NetworkInterface.c
@@ -3992,24 +3957,6 @@ index 753be9cd7f4..08b03293017 100644
  #else
  pid_t gettid() {
    return (pid_t) syscall(SYS_gettid);
-diff --git a/test/hotspot/jtreg/runtime/os/TestMemoryAllocationLogging.java b/test/hotspot/jtreg/runtime/os/TestMemoryAllocationLogging.java
-index 60f6d29f16d..4bb4301167d 100644
---- a/test/hotspot/jtreg/runtime/os/TestMemoryAllocationLogging.java
-+++ b/test/hotspot/jtreg/runtime/os/TestMemoryAllocationLogging.java
-@@ -228,8 +228,11 @@ public static void main(String[] args) throws Exception {
-                 }
-                 case "testReleaseFailed": {
-                     long addr = wb.NMTReserveMemory(PAGE_SIZE);
--                    /* addr is not a multiple of system page size, so it should fail */
--                    wb.NMTReleaseMemory(addr - 1, PAGE_SIZE);
-+                    /* A length that runs off the end of the address space fails
-+                       everywhere.  An unaligned address does not: NetBSD's
-+                       munmap rounds it down and reports success, so the release
-+                       the test wanted to see fail did not fail. */
-+                    wb.NMTReleaseMemory(addr, -PAGE_SIZE);
-                     break;
-                 }
-                 default: {
 diff --git a/test/hotspot/jtreg/runtime/signal/SigTestDriver.java b/test/hotspot/jtreg/runtime/signal/SigTestDriver.java
 index 0a44fb08f89..f3914401d8b 100644
 --- a/test/hotspot/jtreg/runtime/signal/SigTestDriver.java
@@ -4156,18 +4103,6 @@ index 73778bf6625..227a6e35e53 100644
                  return new UnixTest(tempFile);
              }
          }
-diff --git a/test/jdk/java/nio/channels/TestUtil.java b/test/jdk/java/nio/channels/TestUtil.java
-index 30e31ae350f..7991c0f84be 100644
---- a/test/jdk/java/nio/channels/TestUtil.java
-+++ b/test/jdk/java/nio/channels/TestUtil.java
-@@ -82,6 +82,6 @@ static boolean onWindows() {
-     }
- 
-     static boolean onBSD() {
--        return osName.endsWith("BSD");
-+        return osName.endsWith("BSD") || osName.equals("DragonFly");
-     }
- }
 diff --git a/test/jdk/java/nio/channels/spi/SelectorProvider/inheritedChannel/libInheritedChannel.c b/test/jdk/java/nio/channels/spi/SelectorProvider/inheritedChannel/libInheritedChannel.c
 index c6d493a3e92..35c020e401c 100644
 --- a/test/jdk/java/nio/channels/spi/SelectorProvider/inheritedChannel/libInheritedChannel.c

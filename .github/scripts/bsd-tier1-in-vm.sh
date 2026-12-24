@@ -216,6 +216,17 @@ if [ "${SHARDS:-1}" -gt 1 ]; then
   fi
 fi
 
+# The guest's own name has to resolve; getLocalHost() is what much of
+# java/net starts with.  A machine set up by hand has it in /etc/hosts.
+h=`hostname`
+getent hosts "$h" > /dev/null 2>&1 || echo "127.0.0.1 $h" >> /etc/hosts
+getent hosts "$h" || echo "$h still does not resolve"
+
+# LargeGatheringWrite writes 3 GB, and build/ is on tmpfs there.
+if [ "$os" = DragonFly ]; then
+  echo "java/nio/channels/FileChannel/LargeGatheringWrite.java 0000000 generic-all" >> "$PWD/extra-problems.txt"
+fi
+
 if [ "$os" = DragonFly ]; then
   # DragonFly lets a mapping read on past the end of a file that has been
   # truncated under it, where POSIX has the access raise SIGBUS: these two
