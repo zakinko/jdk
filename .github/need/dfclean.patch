@@ -524,7 +524,7 @@ index d11f6fb90c9..6ab9763c922 100644
  
    TARGETS += $(BUILD_LIBFREETYPE)
 diff --git a/make/modules/jdk.sctp/Java.gmk b/make/modules/jdk.sctp/Java.gmk
-index 7ff14519f8d..3debcc22c36 100644
+index 7ff14519f8d..14e15de4cdb 100644
 --- a/make/modules/jdk.sctp/Java.gmk
 +++ b/make/modules/jdk.sctp/Java.gmk
 @@ -47,7 +47,7 @@ ifeq ($(call isTargetOs, aix), true)
@@ -536,6 +536,15 @@ index 7ff14519f8d..3debcc22c36 100644
    EXCLUDE_FILES += $(SCTP_IMPL_CLASSES)
    ## WORKAROUND need to provide Impl classes that throw UnsupportedOperationException
    SRC_SUBDIRS += macosx/classes
+@@ -55,7 +55,7 @@ endif
+ 
+ ifeq ($(call isTargetOsType, unix), true)
+   ifeq ($(call isTargetOs, macosx aix), false)
+-    ifeq ($(call isTargetOsEnv, bsd.openbsd), false)
++    ifeq ($(call isTargetOsEnv, bsd.openbsd bsd.netbsd bsd.dragonfly), false)
+       # This class is not needed on "unix" because SCTP in Java is supported for that platform
+       EXCLUDE_FILES += $(TOPDIR)/src/jdk.sctp/share/classes/sun/nio/ch/sctp/UnsupportedUtil.java
+     endif
 diff --git a/make/test/JtregNativeHotspot.gmk b/make/test/JtregNativeHotspot.gmk
 index cc05c3e886b..4ef235ccf93 100644
 --- a/make/test/JtregNativeHotspot.gmk
@@ -2366,7 +2375,7 @@ index 00000000000..54a43a3e254
 +  return cache_line_size();
 +}
 diff --git a/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp b/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp
-index 84c8230c641..ddd826780aa 100644
+index 84c8230c641..0bc97f6396d 100644
 --- a/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp
 +++ b/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp
 @@ -89,7 +89,7 @@
@@ -2378,6 +2387,32 @@ index 84c8230c641..ddd826780aa 100644
  # define context_trapno uc_mcontext.mc_trapno
  # define context_pc uc_mcontext.mc_rip
  # define context_sp uc_mcontext.mc_rsp
+@@ -420,6 +420,13 @@ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
+       // Catching SIGBUS here prevents the implicit SIGBUS null check below from
+       // being called, so only do so if the implicit null check is not necessary.
+       } else if (sig == SIGBUS && !MacroAssembler::uses_implicit_null_check(info->si_addr)) {
++#elif defined(__DragonFly__)
++      // DragonFly's trap() turns every user page fault into SIGSEGV, so a
++      // read past the end of a truncated mapped file arrives as
++      // SIGSEGV/SEGV_ACCERR, never SIGBUS.  The protected page of an
++      // implicit null check gives SEGV_ACCERR too; leave that one alone.
++      } else if ((sig == SIGBUS || (sig == SIGSEGV && info->si_code == SEGV_ACCERR)) &&
++                 !MacroAssembler::uses_implicit_null_check(info->si_addr)) {
+ #else
+       } else if (sig == SIGBUS /* && info->si_code == BUS_OBJERR */) {
+ #endif
+@@ -475,7 +482,11 @@ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
+       }
+     } else if ((thread->thread_state() == _thread_in_vm ||
+                 thread->thread_state() == _thread_in_native) &&
++#ifdef __DragonFly__
++               (sig == SIGBUS || (sig == SIGSEGV && info->si_code == SEGV_ACCERR)) &&
++#else
+                sig == SIGBUS && /* info->si_code == BUS_OBJERR && */
++#endif
+                thread->doing_unsafe_access()) {
+         address next_pc = Assembler::locate_next_instruction(pc);
+         if (UnsafeMemoryAccess::contains_pc(pc)) {
 diff --git a/src/hotspot/os_cpu/bsd_zero/atomicAccess_bsd_zero.hpp b/src/hotspot/os_cpu/bsd_zero/atomicAccess_bsd_zero.hpp
 index ef2a12f143d..ef9a581b744 100644
 --- a/src/hotspot/os_cpu/bsd_zero/atomicAccess_bsd_zero.hpp
@@ -3246,7 +3281,7 @@ index 04d500c4847..99b8d27240d 100644
  Java_sun_nio_ch_KQueue_create(JNIEnv *env, jclass clazz) {
      int kqfd = kqueue();
 diff --git a/src/java.base/bsd/native/libnio/fs/BsdNativeDispatcher.c b/src/java.base/bsd/native/libnio/fs/BsdNativeDispatcher.c
-index 942cd70545b..f41be49274a 100644
+index 942cd70545b..ae423cb3fde 100644
 --- a/src/java.base/bsd/native/libnio/fs/BsdNativeDispatcher.c
 +++ b/src/java.base/bsd/native/libnio/fs/BsdNativeDispatcher.c
 @@ -34,6 +34,10 @@
@@ -3260,7 +3295,7 @@ index 942cd70545b..f41be49274a 100644
  #ifdef ST_RDONLY
  #define statfs statvfs
  #define getfsstat getvfsstat
-@@ -217,7 +221,7 @@ Java_sun_nio_fs_UnixNativeDispatcher_fgetxattr0(JNIEnv* env, jclass clazz,
+@@ -217,16 +221,24 @@ Java_sun_nio_fs_UnixNativeDispatcher_fgetxattr0(JNIEnv* env, jclass clazz,
      jint fd, jlong nameAddress, jlong valueAddress, jint valueLen)
  {
      ssize_t res = -1;
@@ -3269,7 +3304,26 @@ index 942cd70545b..f41be49274a 100644
      const char* name = jlong_to_ptr(nameAddress);
      void* value = jlong_to_ptr(valueAddress);
  
-@@ -238,7 +242,7 @@ JNIEXPORT void JNICALL
+     // name will allwaye be prefixed with 'user.', so we pass only the part
+     // after the prefix to the extattr_get_fd function.
+     const char* attr_name = strchr(name, '.') + 1;
+-    res = extattr_get_fd(fd, EXTATTR_NAMESPACE_USER, attr_name, value, (size_t)valueLen);
+-    if (res == (ssize_t)-1)
++    // It cuts a value that does not fit short without an error, so ask for
++    // the size when the buffer came back full, and fail as fgetxattr does.
++    if (valueLen > 0)
++        res = extattr_get_fd(fd, EXTATTR_NAMESPACE_USER, attr_name, value, (size_t)valueLen);
++    if (valueLen == 0 || res == (ssize_t)valueLen)
++        res = extattr_get_fd(fd, EXTATTR_NAMESPACE_USER, attr_name, NULL, 0);
++    if (res == (ssize_t)-1) {
+         throwUnixException(env, errno);
++    } else if (valueLen > 0 && res > (ssize_t)valueLen) {
++        throwUnixException(env, ERANGE);
++    }
+ #else
+     throwUnixException(env, ENOTSUP);
+ #endif
+@@ -238,7 +250,7 @@ JNIEXPORT void JNICALL
  Java_sun_nio_fs_UnixNativeDispatcher_fsetxattr0(JNIEnv* env, jclass clazz,
      jint fd, jlong nameAddress, jlong valueAddress, jint valueLen)
  {
@@ -3278,7 +3332,7 @@ index 942cd70545b..f41be49274a 100644
      int res = -1;
      const char* name = jlong_to_ptr(nameAddress);
      void* value = jlong_to_ptr(valueAddress);
-@@ -258,7 +262,7 @@ JNIEXPORT void JNICALL
+@@ -258,7 +270,7 @@ JNIEXPORT void JNICALL
  Java_sun_nio_fs_UnixNativeDispatcher_fremovexattr0(JNIEnv* env, jclass clazz,
      jint fd, jlong nameAddress)
  {
@@ -3287,7 +3341,7 @@ index 942cd70545b..f41be49274a 100644
      int res = -1;
      const char* name = jlong_to_ptr(nameAddress);
  
-@@ -278,7 +282,7 @@ Java_sun_nio_fs_UnixNativeDispatcher_flistxattr(JNIEnv* env, jclass clazz,
+@@ -278,7 +290,7 @@ Java_sun_nio_fs_UnixNativeDispatcher_flistxattr(JNIEnv* env, jclass clazz,
      jint fd, jlong listAddress, jint size)
  {
      ssize_t res = -1;
@@ -3296,7 +3350,7 @@ index 942cd70545b..f41be49274a 100644
      char* list = jlong_to_ptr(listAddress);
  
      // The UnixNativeDispatcher class expects a buffer of zero-terminated names
-@@ -330,9 +334,9 @@ Java_sun_nio_fs_UnixNativeDispatcher_flistxattr(JNIEnv* env, jclass clazz,
+@@ -330,9 +342,9 @@ Java_sun_nio_fs_UnixNativeDispatcher_flistxattr(JNIEnv* env, jclass clazz,
          free(bsd_list);
      }
  
@@ -3436,6 +3490,23 @@ index f6cd108ff49..4752ccf4894 100644
      }
  
      public OutputStream getOutputStream() {
+diff --git a/src/java.base/unix/native/libjava/path_util.c b/src/java.base/unix/native/libjava/path_util.c
+index e75bf6bc90c..e5869af414b 100644
+--- a/src/java.base/unix/native/libjava/path_util.c
++++ b/src/java.base/unix/native/libjava/path_util.c
+@@ -28,6 +28,12 @@
+ #if !defined(_ALLBSD_SOURCE)
+ #include <alloca.h>
+ #endif
++#if defined(__NetBSD__) && !defined(alloca)
++/* NetBSD's <stdlib.h> only prototypes alloca(), and with -std=c11 the
++   compiler calls libc's function, which breaks a frame it did not know
++   would move. */
++#define alloca(size) __builtin_alloca(size)
++#endif
+ 
+ #include "path_util.h"
+ 
 diff --git a/src/java.base/unix/native/libjsig/jsig.c b/src/java.base/unix/native/libjsig/jsig.c
 index 5dfc56208c1..c25640093dd 100644
 --- a/src/java.base/unix/native/libjsig/jsig.c
@@ -3475,8 +3546,43 @@ index 5dfc56208c1..c25640093dd 100644
    int res;
    bool sigused;
    struct sigaction oldAct;
+diff --git a/src/java.base/unix/native/libnet/Inet4AddressImpl.c b/src/java.base/unix/native/libnet/Inet4AddressImpl.c
+index 0f8b4907985..16bb26d1e7d 100644
+--- a/src/java.base/unix/native/libnet/Inet4AddressImpl.c
++++ b/src/java.base/unix/native/libnet/Inet4AddressImpl.c
+@@ -388,6 +388,14 @@ ping4(JNIEnv *env, jint fd, SOCKETADDRESS *sa, SOCKETADDRESS *netif,
+     // icmp_id is a 16 bit data type, therefore down cast the pid
+     pid = (jchar)getpid();
+ 
++#if defined(_ALLBSD_SOURCE) && !defined(__APPLE__)
++    // A raw socket sends to 0.0.0.0 as it is written, by the default route,
++    // where connect takes it for this host.
++    if (sa->sa4.sin_addr.s_addr == htonl(INADDR_ANY)) {
++        sa->sa4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    }
++#endif
++
+     // Make the socket non blocking so we can use select
+     SET_NONBLOCKING(fd);
+     do {
+@@ -420,6 +428,15 @@ ping4(JNIEnv *env, jint fd, SOCKETADDRESS *sa, SOCKETADDRESS *netif,
+             if (errno != EINVAL && errno != EHOSTUNREACH) {
+                 NET_ThrowNew(env, errno, "Can't send ICMP packet");
+             }
++#elif defined(_ALLBSD_SOURCE)
++            /*
++             * A packet from 127/8 must not leave the loopback interface, and
++             * sendto fails with EADDRNOTAVAIL when it would.  The address
++             * is not reachable that way; tcp_ping4 answers the same.
++             */
++            if (errno != EADDRNOTAVAIL) {
++                NET_ThrowNew(env, errno, "Can't send ICMP packet");
++            }
+ #else
+             NET_ThrowNew(env, errno, "Can't send ICMP packet");
+ #endif
 diff --git a/src/java.base/unix/native/libnet/NetworkInterface.c b/src/java.base/unix/native/libnet/NetworkInterface.c
-index a5d6c656451..28fd76e6fe0 100644
+index a5d6c656451..d501521c989 100644
 --- a/src/java.base/unix/native/libnet/NetworkInterface.c
 +++ b/src/java.base/unix/native/libnet/NetworkInterface.c
 @@ -51,6 +51,8 @@
@@ -3488,6 +3594,28 @@ index a5d6c656451..28fd76e6fe0 100644
  #endif /* __FreeBSD __ */
  #include <net/if_dl.h>
  #include <ifaddrs.h>
+@@ -966,6 +968,21 @@ static netif *addif(JNIEnv *env, int sock, const char *if_name, netif *ifs,
+     CHECKED_MALLOC3(addrP, netaddr *, sizeof(netaddr) + 2 * addr_size);
+     addrP->addr = (struct sockaddr *)((char *)addrP + sizeof(netaddr));
+     memcpy(addrP->addr, ifr_addrP, addr_size);
++#if defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
++    // The kernel keeps the interface index in the second 16 bits of a link
++    // local address, and getifaddrs() hands it out that way.
++    if (family == AF_INET6) {
++        struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)addrP->addr;
++        if (IN6_IS_ADDR_LINKLOCAL(&sin6->sin6_addr)) {
++            if (sin6->sin6_scope_id == 0) {
++                sin6->sin6_scope_id = (sin6->sin6_addr.s6_addr[2] << 8) |
++                                      sin6->sin6_addr.s6_addr[3];
++            }
++            sin6->sin6_addr.s6_addr[2] = 0;
++            sin6->sin6_addr.s6_addr[3] = 0;
++        }
++    }
++#endif
+ 
+     addrP->family = family;
+     addrP->mask = prefix;
 diff --git a/src/java.base/unix/native/libnet/net_util_md.c b/src/java.base/unix/native/libnet/net_util_md.c
 index 94d569e9822..9cec5578c9d 100644
 --- a/src/java.base/unix/native/libnet/net_util_md.c
@@ -3599,8 +3727,38 @@ index 0871371c513..c35475cbdeb 100644
          );
          return ret;
      }
+diff --git a/src/java.base/unix/native/libnio/ch/DatagramChannelImpl.c b/src/java.base/unix/native/libnio/ch/DatagramChannelImpl.c
+index 902a816419d..e5616156dbc 100644
+--- a/src/java.base/unix/native/libnio/ch/DatagramChannelImpl.c
++++ b/src/java.base/unix/native/libnio/ch/DatagramChannelImpl.c
+@@ -72,7 +72,9 @@ Java_sun_nio_ch_DatagramChannelImpl_disconnect0(JNIEnv *env, jclass clazz,
+     // in this check since for __APPLE__ systems, unlike other BSD systems,
+     // we issue a "disconnectx" call (a few lines above),
+     // which isn't expected to return this error code.
+-    if (rv < 0 && errno == EADDRNOTAVAIL)
++    // FreeBSD returns EAFNOSUPPORT for an IPv6 socket that was connected to
++    // an IPv4-mapped address; it has dissolved the association by then.
++    if (rv < 0 && (errno == EADDRNOTAVAIL || errno == EAFNOSUPPORT))
+         rv = errno = 0;
+ #elif defined(_AIX)
+     /* See W. Richard Stevens, "UNIX Network Programming, Volume 1", p. 254:
+diff --git a/src/java.base/unix/native/libnio/ch/NativeThread.c b/src/java.base/unix/native/libnio/ch/NativeThread.c
+index d6d31b2b12b..d0e64a6e7c9 100644
+--- a/src/java.base/unix/native/libnio/ch/NativeThread.c
++++ b/src/java.base/unix/native/libnio/ch/NativeThread.c
+@@ -91,7 +91,9 @@ Java_sun_nio_ch_NativeThread_signal0(JNIEnv *env, jclass cl, jlong thread)
+ 
+ JNIEXPORT jboolean JNICALL
+ Java_sun_nio_ch_NativeThread_supportPendingSignals0(JNIEnv *env, jclass cl) {
+-#if defined(_AIX)
++#if defined(_AIX) || defined(__NetBSD__)
++    /* NetBSD's dup2 waits for the threads that are using the descriptor, and
++     * does not wake one that is writing to a pipe: signal it first. */
+     return JNI_TRUE;
+ #else
+     return JNI_FALSE;
 diff --git a/src/java.base/unix/native/libnio/ch/Net.c b/src/java.base/unix/native/libnio/ch/Net.c
-index 575ccd8f08b..406fb08efff 100644
+index 575ccd8f08b..2039334b004 100644
 --- a/src/java.base/unix/native/libnio/ch/Net.c
 +++ b/src/java.base/unix/native/libnio/ch/Net.c
 @@ -70,7 +70,7 @@
@@ -3612,6 +3770,71 @@ index 575ccd8f08b..406fb08efff 100644
    #ifndef IP_ADD_SOURCE_MEMBERSHIP
      #define IP_ADD_SOURCE_MEMBERSHIP        70   /* join a source-specific group */
      #define IP_DROP_SOURCE_MEMBERSHIP       71   /* drop a single source */
+@@ -858,8 +858,18 @@ Java_sun_nio_ch_Net_shutdown(JNIEnv *env, jclass cl, jobject fdo, jint jhow)
+ {
+     int how = (jhow == sun_nio_ch_Net_SHUT_RD) ? SHUT_RD :
+         (jhow == sun_nio_ch_Net_SHUT_WR) ? SHUT_WR : SHUT_RDWR;
+-    if ((shutdown(fdval(env, fdo), how) < 0) && (errno != ENOTCONN))
++    if ((shutdown(fdval(env, fdo), how) < 0) && (errno != ENOTCONN)) {
++#if defined(__NetBSD__)
++        /* The peer has reset the connection */
++        if (errno == EINVAL)
++            return;
++#elif defined(__OpenBSD__)
++        /* The peer has reset the connection; EINVAL once that was reported */
++        if (errno == ECONNRESET || errno == EINVAL)
++            return;
++#endif
+         handleSocketError(env, errno);
++    }
+ }
+ 
+ JNIEXPORT jint JNICALL
+diff --git a/src/java.base/unix/native/libnio/fs/UnixNativeDispatcher.c b/src/java.base/unix/native/libnio/fs/UnixNativeDispatcher.c
+index 7d7249c2223..1a1d7245aef 100644
+--- a/src/java.base/unix/native/libnio/fs/UnixNativeDispatcher.c
++++ b/src/java.base/unix/native/libnio/fs/UnixNativeDispatcher.c
+@@ -494,6 +494,22 @@ Java_sun_nio_fs_UnixNativeDispatcher_getlinelen(JNIEnv* env, jclass this, jlong
+     return (jint)res;
+ }
+ 
++/**
++ * Returns the error to report for a failed open. Where O_NOFOLLOW meets a
++ * symbolic link, FreeBSD and DragonFly fail with EMLINK and NetBSD with
++ * EFTYPE; the callers look for the ELOOP of POSIX.
++ */
++static int openError(jint oflags, int errnum) {
++#if defined(__FreeBSD__) || defined(__DragonFly__)
++    if ((oflags & O_NOFOLLOW) != 0 && errnum == EMLINK)
++        return ELOOP;
++#elif defined(__NetBSD__)
++    if ((oflags & O_NOFOLLOW) != 0 && errnum == EFTYPE)
++        return ELOOP;
++#endif
++    return errnum;
++}
++
+ JNIEXPORT jint JNICALL
+ Java_sun_nio_fs_UnixNativeDispatcher_open0(JNIEnv* env, jclass this,
+     jlong pathAddress, jint oflags, jint mode)
+@@ -503,7 +519,7 @@ Java_sun_nio_fs_UnixNativeDispatcher_open0(JNIEnv* env, jclass this,
+ 
+     RESTARTABLE(open(path, (int)oflags, (mode_t)mode), fd);
+     if (fd == -1) {
+-        throwUnixException(env, errno);
++        throwUnixException(env, openError(oflags, errno));
+     }
+     return fd;
+ }
+@@ -522,7 +538,7 @@ Java_sun_nio_fs_UnixNativeDispatcher_openat0(JNIEnv* env, jclass this, jint dfd,
+ 
+     RESTARTABLE((*my_openat_func)(dfd, path, (int)oflags, (mode_t)mode), fd);
+     if (fd == -1) {
+-        throwUnixException(env, errno);
++        throwUnixException(env, openError(oflags, errno));
+     }
+     return fd;
+ }
 diff --git a/src/java.desktop/share/native/libawt/java2d/loops/GraphicsPrimitiveMgr.h b/src/java.desktop/share/native/libawt/java2d/loops/GraphicsPrimitiveMgr.h
 index c3a42eee539..f1af5e2f28b 100644
 --- a/src/java.desktop/share/native/libawt/java2d/loops/GraphicsPrimitiveMgr.h
@@ -4090,6 +4313,18 @@ index c6d493a3e92..35c020e401c 100644
              int fd = strtol(dirp->d_name, NULL, 10);
              if (fd != serviceFd && fd != thisFd) {
                  close(fd);
+diff --git a/test/jdk/jdk/internal/util/OSTest.java b/test/jdk/jdk/internal/util/OSTest.java
+index 8496b0d158f..64ebb4bb046 100644
+--- a/test/jdk/jdk/internal/util/OSTest.java
++++ b/test/jdk/jdk/internal/util/OSTest.java
+@@ -65,6 +65,7 @@ public void os_nameVsCurrent() {
+             case "fre" -> BSD;
+             case "net" -> BSD;
+             case "ope" -> BSD;
++            case "dra" -> BSD;
+             default    -> fail("Unknown os.name: " + osName);
+         };
+         assertEquals(OperatingSystem.current(), os, "mismatch in OperatingSystem.current vs " + osName);
 diff --git a/test/lib-test/jdk/test/lib/TestMutuallyExclusivePlatformPredicates.java b/test/lib-test/jdk/test/lib/TestMutuallyExclusivePlatformPredicates.java
 index f6457b48bb0..02bcb99e44c 100644
 --- a/test/lib-test/jdk/test/lib/TestMutuallyExclusivePlatformPredicates.java
