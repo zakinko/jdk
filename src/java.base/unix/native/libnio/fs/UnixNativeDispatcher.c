@@ -494,6 +494,22 @@ Java_sun_nio_fs_UnixNativeDispatcher_getlinelen(JNIEnv* env, jclass this, jlong 
     return (jint)res;
 }
 
+/**
+ * Returns the error to report for a failed open. Where O_NOFOLLOW meets a
+ * symbolic link, FreeBSD and DragonFly fail with EMLINK and NetBSD with
+ * EFTYPE; the callers look for the ELOOP of POSIX.
+ */
+static int openError(jint oflags, int errnum) {
+#if defined(__FreeBSD__) || defined(__DragonFly__)
+    if ((oflags & O_NOFOLLOW) != 0 && errnum == EMLINK)
+        return ELOOP;
+#elif defined(__NetBSD__)
+    if ((oflags & O_NOFOLLOW) != 0 && errnum == EFTYPE)
+        return ELOOP;
+#endif
+    return errnum;
+}
+
 JNIEXPORT jint JNICALL
 Java_sun_nio_fs_UnixNativeDispatcher_open0(JNIEnv* env, jclass this,
     jlong pathAddress, jint oflags, jint mode)
@@ -503,7 +519,7 @@ Java_sun_nio_fs_UnixNativeDispatcher_open0(JNIEnv* env, jclass this,
 
     RESTARTABLE(open(path, (int)oflags, (mode_t)mode), fd);
     if (fd == -1) {
-        throwUnixException(env, errno);
+        throwUnixException(env, openError(oflags, errno));
     }
     return fd;
 }
@@ -522,7 +538,7 @@ Java_sun_nio_fs_UnixNativeDispatcher_openat0(JNIEnv* env, jclass this, jint dfd,
 
     RESTARTABLE((*my_openat_func)(dfd, path, (int)oflags, (mode_t)mode), fd);
     if (fd == -1) {
-        throwUnixException(env, errno);
+        throwUnixException(env, openError(oflags, errno));
     }
     return fd;
 }
