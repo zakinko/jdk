@@ -28,6 +28,12 @@
 #if !defined(_ALLBSD_SOURCE)
 #include <alloca.h>
 #endif
+#if defined(__NetBSD__) && !defined(alloca)
+/* NetBSD's <stdlib.h> only prototypes alloca(), and with -std=c11 the
+   compiler calls libc's function, which breaks a frame it did not know
+   would move. */
+#define alloca(size) __builtin_alloca(size)
+#endif
 
 #include "path_util.h"
 
