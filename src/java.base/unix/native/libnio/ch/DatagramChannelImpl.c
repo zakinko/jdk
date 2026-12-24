@@ -72,7 +72,9 @@ Java_sun_nio_ch_DatagramChannelImpl_disconnect0(JNIEnv *env, jclass clazz,
     // in this check since for __APPLE__ systems, unlike other BSD systems,
     // we issue a "disconnectx" call (a few lines above),
     // which isn't expected to return this error code.
-    if (rv < 0 && errno == EADDRNOTAVAIL)
+    // FreeBSD returns EAFNOSUPPORT for an IPv6 socket that was connected to
+    // an IPv4-mapped address; it has dissolved the association by then.
+    if (rv < 0 && (errno == EADDRNOTAVAIL || errno == EAFNOSUPPORT))
         rv = errno = 0;
 #elif defined(_AIX)
     /* See W. Richard Stevens, "UNIX Network Programming, Volume 1", p. 254:
