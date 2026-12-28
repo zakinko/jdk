@@ -26,6 +26,7 @@
 package sun.nio.ch;
 
 import java.io.IOException;
+import java.nio.channels.Channel;
 import java.nio.channels.spi.AbstractSelector;
 
 public class KQueueSelectorProvider
@@ -33,5 +34,10 @@ public class KQueueSelectorProvider
 {
     public AbstractSelector openSelector() throws IOException {
         return new KQueueSelectorImpl(this);
+    }
+
+    @Override
+    public Channel inheritedChannel() throws IOException {
+        return InheritedChannel.getChannel();
     }
 }
