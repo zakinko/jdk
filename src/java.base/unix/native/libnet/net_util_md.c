@@ -591,6 +591,16 @@ NET_SetSockOpt(int fd, int level, int  opt, const void *arg,
                 *bufsize = 1024;
            }
 
+#ifdef __NetBSD__
+           /*
+            * NetBSD limits a TCP segment to half the send buffer, and fails
+            * the write with EMSGSIZE if the headers do not fit in that.
+            */
+           if (opt == SO_SNDBUF && *bufsize < 1024) {
+                *bufsize = 1024;
+           }
+#endif
+
         }
     }
 #endif
