@@ -596,6 +596,14 @@ ping6(JNIEnv *env, jint fd, SOCKETADDRESS *sa, SOCKETADDRESS *netif,
     // icmp_id is a 16 bit data type, therefore down cast the pid
     pid = (jchar)getpid();
 
+#if defined(_ALLBSD_SOURCE) && !defined(__APPLE__)
+    // A raw socket looks for a route to ::, where connect takes it for this
+    // host.
+    if (IN6_IS_ADDR_UNSPECIFIED(&sa->sa6.sin6_addr)) {
+        sa->sa6.sin6_addr = in6addr_loopback;
+    }
+#endif
+
     // Make the socket non blocking so we can use select
     SET_NONBLOCKING(fd);
     do {
