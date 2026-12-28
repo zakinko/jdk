@@ -42,7 +42,8 @@ import java.nio.channels.*;
 public class LotsOfChannels {
 
     private final static int PIPES_COUNT = 256;
-    private final static int BUF_SIZE = 8192;
+    // FreeBSD blocks a write of 8192 bytes or more until the pipe is read
+    private final static int BUF_SIZE = 4096;
     private final static int LOOPS = 10;
 
     public static void main(String[] argv) throws Exception {
