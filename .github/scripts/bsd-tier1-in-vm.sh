@@ -229,7 +229,9 @@ getent hosts "$h" || echo "$h still does not resolve"
 # second by default.
 case "$os" in
 NetBSD|OpenBSD)
-  sysctl -w net.inet.tcp.rstppslimit=-1 || :
+  # OpenBSD takes no -1 for "no limit"
+  sysctl -w net.inet.tcp.rstppslimit=-1 ||
+    sysctl -w net.inet.tcp.rstppslimit=1000000 || :
   sysctl -w net.inet.udp.sendspace=65535 || :
   sysctl -w net.inet.udp.recvspace=131072 || :
   sysctl -w net.inet6.udp6.sendspace=65535 || :
