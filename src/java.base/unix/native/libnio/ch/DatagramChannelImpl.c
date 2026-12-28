@@ -147,6 +147,27 @@ Java_sun_nio_ch_DatagramChannelImpl_send0(JNIEnv *env, jclass clazz,
         len = MAX_PACKET_LEN;
     }
 
+#ifdef __FreeBSD__
+    /*
+     * When the socket is bound to an address, FreeBSD does not take the scope
+     * of a multicast destination from IPV6_MULTICAST_IF, and the send fails
+     * with EHOSTUNREACH. Fill it in, in a copy as the caller caches the address.
+     */
+    SOCKETADDRESS scoped;
+    if (sa->sa.sa_family == AF_INET6 && sa->sa6.sin6_scope_id == 0 &&
+        (IN6_IS_ADDR_MC_LINKLOCAL(&sa->sa6.sin6_addr) ||
+         IN6_IS_ADDR_MC_NODELOCAL(&sa->sa6.sin6_addr))) {
+        u_int index = 0;
+        socklen_t index_len = sizeof(index);
+        if (getsockopt(fd, IPPROTO_IPV6, IPV6_MULTICAST_IF,
+                       &index, &index_len) == 0 && index != 0) {
+            scoped.sa6 = sa->sa6;
+            scoped.sa6.sin6_scope_id = index;
+            sa = &scoped;
+        }
+    }
+#endif
+
     n = sendto(fd, buf, len, 0, (struct sockaddr *)sa, sa_len);
     if (n < 0) {
         if (errno == EAGAIN || errno == EWOULDBLOCK) {
