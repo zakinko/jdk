@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, redo, cpu, openjdk, clean, dffacts, dftier2, fix, hunt, far, or all'
+        description: 'base, cross, prs, tree, without, runtime, dragonfly, facts, round2, redo, cpu, openjdk, clean, dffacts, dftier2, fix, hunt, far, hang, or all'
         required: false
         default: 'all'
 
@@ -251,6 +251,64 @@ jobs:
             $j -Xlog:os+cpu -XX:+UnlockDiagnosticVMOptions -XX:+PrintFlagsFinal -version > out.txt 2>&1 || echo "java exits $?"
             grep -v ' = ' out.txt | head -40
             grep -E ' (Use[A-Z0-9][A-Za-z0-9]*|BlockZeroing[A-Za-z]*|[A-Za-z]*CacheLine[A-Za-z]*|SoftwarePrefetch[A-Za-z]*) ' out.txt | grep -E 'AES|SHA|CRC|LSE|SVE|NEON|SIMD|Zeroing|Cache|GHASH|DCPOP|Adler|MD5|BASE64' || :
+
+  # What a process that did not die of SIGTERM looks like on NetBSD, and
+  # whether connect(2) hangs on OpenBSD without a JDK.
+  hang-netbsd:
+    if: inputs.variant == 'hang'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['10.1', '11.0']
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          sparse-checkout: .github/need
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bundles-rt-fix-x86_64-netbsd
+          run-id: '52344584740'
+          github-token: ${{ github.token }}
+      - run: rm -f symbols-* tests-*; ls -l
+      - uses: vmactions/netbsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          mem: 6144
+          usesh: true
+          copyback: false
+          run: |
+            tar xzf jdk-*.tar.gz
+            b=`ls -d jdk-*/bin | head -1`
+            for f in $b/* $b/../lib/jspawnhelper; do /usr/sbin/paxctl +m $f >/dev/null 2>&1 || :; done
+            $b/java -version
+            $b/javac -d . .github/need/SpawnKill.java
+            /sbin/sysctl hw.ncpu
+            for i in 1 2 3 4; do $b/java -Xmx256m -cp . SpawnKill 900 > o$i 2>&1 & done
+            wait
+            tail -n 60 o1 o2 o3 o4
+
+  hang-openbsd:
+    if: inputs.variant == 'hang'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          sparse-checkout: .github/need
+      - uses: vmactions/openbsd-vm@v1
+        with:
+          release: '7.9'
+          usesh: true
+          copyback: false
+          run: |
+            cc -Wall -Wextra -O2 -pthread -o connhang .github/need/connhang.c
+            sysctl kern.version hw.ncpuonline net.inet.tcp.rstppslimit net.inet.ip.porthilast
+            sysctl net.inet.tcp.rstppslimit=1000000
+            for i in 1 2 3; do ./connhang 900 > o$i 2>&1 & done
+            wait
+            cat o1 o2 o3
 
   # The submitted patches as rewritten, in place of what was submitted.
   redo-build:
