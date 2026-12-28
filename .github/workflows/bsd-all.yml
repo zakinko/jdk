@@ -427,6 +427,8 @@ jobs:
       matrix:
         include:
           - {os: netbsd, variant: clean, release: '10.1', suite: 'test/hotspot/jtreg/gc/TestAllocateHeapAt.java test/hotspot/jtreg/serviceability/sa/ClhsdbJstack.java test/hotspot/jtreg/serviceability/sa/JhsdbThreadInfoTest.java test/jdk/java/foreign/LibraryLookupTest.java test/hotspot/jtreg/runtime/os/TestMemoryAllocationLogging.java test/hotspot/jtreg/runtime/XCheckJniJsig/XCheckJSig.java test/hotspot/jtreg/runtime/Safepoint/TestAbortVMOnSafepointTimeout.java test/jdk/java/lang/ProcessBuilder/Basic.java test/jdk/java/lang/ProcessHandle/InfoTest.java test/jdk/java/io/File/GetXSpace.java'}
+          - {os: openbsd, variant: clean, release: '7.9', suite: 'test/jdk/java/nio/channels/SocketChannel/Shutdown.java test/jdk/java/nio/channels/DatagramChannel/Disconnect.java test/jdk/java/nio/channels/DatagramChannel/MulticastSendReceiveTests.java test/jdk/java/nio/channels/Selector/LotsOfChannels.java'}
+          - {os: freebsd, variant: clean, release: '15.1', suite: 'test/jdk/java/nio/channels/SocketChannel/Shutdown.java test/jdk/java/nio/channels/DatagramChannel/Disconnect.java test/jdk/java/nio/channels/DatagramChannel/MulticastSendReceiveTests.java test/jdk/java/nio/channels/Selector/LotsOfChannels.java'}
           - {os: dragonfly, variant: dfclean, release: '6.4.2', suite: 'test/hotspot/jtreg/runtime/8010389/VMThreadDlopen.java test/jdk/java/foreign/LibraryLookupTest.java test/hotspot/jtreg/runtime/Safepoint/TestAbortVMOnSafepointTimeout.java'}
     uses: ./.github/workflows/need-test.yml
     with:

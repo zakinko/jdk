@@ -3576,7 +3576,7 @@ index d6d31b2b12b..d0e64a6e7c9 100644
  #else
      return JNI_FALSE;
 diff --git a/src/java.base/unix/native/libnio/ch/Net.c b/src/java.base/unix/native/libnio/ch/Net.c
-index 575ccd8f08b..b0eb6ca0b9b 100644
+index 575ccd8f08b..9c651720895 100644
 --- a/src/java.base/unix/native/libnio/ch/Net.c
 +++ b/src/java.base/unix/native/libnio/ch/Net.c
 @@ -109,10 +109,17 @@ static void initGroupSourceReq(JNIEnv* env, jbyteArray group, jint index,
@@ -3597,7 +3597,7 @@ index 575ccd8f08b..b0eb6ca0b9b 100644
      sin6->sin6_family = AF_INET6;
      COPY_INET6_ADDRESS(env, source, (jbyte *)&(sin6->sin6_addr));
  }
-@@ -858,8 +865,18 @@ Java_sun_nio_ch_Net_shutdown(JNIEnv *env, jclass cl, jobject fdo, jint jhow)
+@@ -858,8 +865,22 @@ Java_sun_nio_ch_Net_shutdown(JNIEnv *env, jclass cl, jobject fdo, jint jhow)
  {
      int how = (jhow == sun_nio_ch_Net_SHUT_RD) ? SHUT_RD :
          (jhow == sun_nio_ch_Net_SHUT_WR) ? SHUT_WR : SHUT_RDWR;
@@ -3606,6 +3606,10 @@ index 575ccd8f08b..b0eb6ca0b9b 100644
 +#if defined(__NetBSD__) || defined(__DragonFly__)
 +        /* The peer has reset the connection */
 +        if (errno == EINVAL)
++            return;
++#elif defined(__FreeBSD__)
++        /* The peer has reset the connection */
++        if (errno == ECONNRESET)
 +            return;
 +#elif defined(__OpenBSD__)
 +        /* The peer has reset the connection; EINVAL once that was reported */
