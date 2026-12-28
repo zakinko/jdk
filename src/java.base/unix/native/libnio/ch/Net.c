@@ -870,6 +870,10 @@ Java_sun_nio_ch_Net_shutdown(JNIEnv *env, jclass cl, jobject fdo, jint jhow)
         /* The peer has reset the connection */
         if (errno == EINVAL)
             return;
+#elif defined(__FreeBSD__)
+        /* The peer has reset the connection */
+        if (errno == ECONNRESET)
+            return;
 #elif defined(__OpenBSD__)
         /* The peer has reset the connection; EINVAL once that was reported */
         if (errno == ECONNRESET || errno == EINVAL)
