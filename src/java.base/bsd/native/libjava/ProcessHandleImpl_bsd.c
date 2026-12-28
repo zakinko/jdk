@@ -300,8 +300,11 @@ pid_t os_getParentPidAndTimings(JNIEnv *env, pid_t jpid,
         (jlong)kp.kp_lwp.kl_iticks;
     *totalTime = microsecs * 1000;
 #elif !defined(__FreeBSD__)
-    jlong microsecs = kp.p_uutime_sec * 1000 * 1000 + kp.p_uutime_usec +
-        kp.p_ustime_sec * 1000 * 1000 + kp.p_ustime_usec;
+    // The seconds are 32-bit unsigned fields, so widen them before scaling,
+    // or the microseconds wrap after 71 minutes of CPU time.
+    jlong microsecs =
+        (jlong) kp.p_uutime_sec * 1000 * 1000 + kp.p_uutime_usec +
+        (jlong) kp.p_ustime_sec * 1000 * 1000 + kp.p_ustime_usec;
     *totalTime = microsecs * 1000;
 #else
     // Get cputime if for current process
