@@ -3162,7 +3162,7 @@ index 63e3f744848..515d1d68703 100644
              }
  
 diff --git a/src/java.base/bsd/native/libjava/ProcessHandleImpl_bsd.c b/src/java.base/bsd/native/libjava/ProcessHandleImpl_bsd.c
-index 47632f1986b..c58b3f6b1e1 100644
+index 47632f1986b..95b82699a69 100644
 --- a/src/java.base/bsd/native/libjava/ProcessHandleImpl_bsd.c
 +++ b/src/java.base/bsd/native/libjava/ProcessHandleImpl_bsd.c
 @@ -45,6 +45,10 @@
@@ -3234,7 +3234,7 @@ index 47632f1986b..c58b3f6b1e1 100644
      u_int namelen = 6;
      int mib[6] = {CTL_KERN, KERN_PROC_MIB, KERN_PROC_PID, pid, bufSize, 1};
  #else
-@@ -265,12 +282,24 @@ pid_t os_getParentPidAndTimings(JNIEnv *env, pid_t jpid,
+@@ -265,14 +282,29 @@ pid_t os_getParentPidAndTimings(JNIEnv *env, pid_t jpid,
          return -1;
      }
      if (bufSize > 0 && kp.KI_PID == pid) {
@@ -3248,6 +3248,8 @@ index 47632f1986b..c58b3f6b1e1 100644
      }
  
 -#ifndef __FreeBSD__
+-    jlong microsecs = kp.p_uutime_sec * 1000 * 1000 + kp.p_uutime_usec +
+-        kp.p_ustime_sec * 1000 * 1000 + kp.p_ustime_usec;
 +#if defined(__DragonFly__)
 +    // DragonFly sums its threads' CPU time into the same record, so unlike
 +    // FreeBSD below it can answer for a process other than this one.  The
@@ -3259,10 +3261,15 @@ index 47632f1986b..c58b3f6b1e1 100644
 +        (jlong)kp.kp_lwp.kl_iticks;
 +    *totalTime = microsecs * 1000;
 +#elif !defined(__FreeBSD__)
-     jlong microsecs = kp.p_uutime_sec * 1000 * 1000 + kp.p_uutime_usec +
-         kp.p_ustime_sec * 1000 * 1000 + kp.p_ustime_usec;
++    // The seconds are 32-bit unsigned fields, so widen them before scaling,
++    // or the microseconds wrap after 71 minutes of CPU time.
++    jlong microsecs =
++        (jlong) kp.p_uutime_sec * 1000 * 1000 + kp.p_uutime_usec +
++        (jlong) kp.p_ustime_sec * 1000 * 1000 + kp.p_ustime_usec;
      *totalTime = microsecs * 1000;
-@@ -298,7 +327,7 @@ static uid_t getUID(pid_t pid) {
+ #else
+     // Get cputime if for current process
+@@ -298,7 +330,7 @@ static uid_t getUID(pid_t pid) {
      size_t bufSize = sizeof kp;
  
      // Read the process info for the specific pid
@@ -3271,7 +3278,7 @@ index 47632f1986b..c58b3f6b1e1 100644
      u_int namelen = 6;
      int mib[6] = {CTL_KERN, KERN_PROC_MIB, KERN_PROC_PID, pid, bufSize, 1};
  #else
-@@ -413,9 +442,16 @@ void os_getCmdlineAndUserInfo(JNIEnv *env, jobject jinfo, pid_t pid) {
+@@ -413,9 +445,16 @@ void os_getCmdlineAndUserInfo(JNIEnv *env, jobject jinfo, pid_t pid) {
      // Get the resolved name of the executable
      size = sizeof(cmd);
      mib[0] = CTL_KERN;
@@ -3288,7 +3295,7 @@ index 47632f1986b..c58b3f6b1e1 100644
      if (sysctl(mib, 4, cmd, &size, NULL, 0) == -1) {
          if (errno != EINVAL && errno != ESRCH && errno != EPERM && errno != ENOENT) {
              JNU_ThrowByNameWithLastError(env,
-@@ -453,11 +489,28 @@ void os_getCmdlineAndUserInfo(JNIEnv *env, jobject jinfo, pid_t pid) {
+@@ -453,11 +492,28 @@ void os_getCmdlineAndUserInfo(JNIEnv *env, jobject jinfo, pid_t pid) {
          char *cp, *argsEnd = NULL;
  
          mib[0] = CTL_KERN;
@@ -3746,7 +3753,7 @@ index a5d6c656451..d501521c989 100644
      addrP->family = family;
      addrP->mask = prefix;
 diff --git a/src/java.base/unix/native/libnet/net_util_md.c b/src/java.base/unix/native/libnet/net_util_md.c
-index 94d569e9822..9cec5578c9d 100644
+index 94d569e9822..267604a72a0 100644
 --- a/src/java.base/unix/native/libnet/net_util_md.c
 +++ b/src/java.base/unix/native/libnet/net_util_md.c
 @@ -110,6 +110,39 @@ jint  IPv6_supported()
@@ -3789,6 +3796,23 @@ index 94d569e9822..9cec5578c9d 100644
      close(fd);
  
      /**
+@@ -558,6 +591,16 @@ NET_SetSockOpt(int fd, int level, int  opt, const void *arg,
+                 *bufsize = 1024;
+            }
+ 
++#ifdef __NetBSD__
++           /*
++            * NetBSD limits a TCP segment to half the send buffer, and fails
++            * the write with EMSGSIZE if the headers do not fit in that.
++            */
++           if (opt == SO_SNDBUF && *bufsize < 1024) {
++                *bufsize = 1024;
++           }
++#endif
++
+         }
+     }
+ #endif
 diff --git a/src/java.base/unix/native/libnet/net_util_md.h b/src/java.base/unix/native/libnet/net_util_md.h
 index f60b1b13a3b..4233808d672 100644
 --- a/src/java.base/unix/native/libnet/net_util_md.h
@@ -3857,7 +3881,7 @@ index 0871371c513..c35475cbdeb 100644
          return ret;
      }
 diff --git a/src/java.base/unix/native/libnio/ch/DatagramChannelImpl.c b/src/java.base/unix/native/libnio/ch/DatagramChannelImpl.c
-index 902a816419d..e5616156dbc 100644
+index 902a816419d..584a03e1cb8 100644
 --- a/src/java.base/unix/native/libnio/ch/DatagramChannelImpl.c
 +++ b/src/java.base/unix/native/libnio/ch/DatagramChannelImpl.c
 @@ -72,7 +72,9 @@ Java_sun_nio_ch_DatagramChannelImpl_disconnect0(JNIEnv *env, jclass clazz,
@@ -3871,6 +3895,34 @@ index 902a816419d..e5616156dbc 100644
          rv = errno = 0;
  #elif defined(_AIX)
      /* See W. Richard Stevens, "UNIX Network Programming, Volume 1", p. 254:
+@@ -145,6 +147,27 @@ Java_sun_nio_ch_DatagramChannelImpl_send0(JNIEnv *env, jclass clazz,
+         len = MAX_PACKET_LEN;
+     }
+ 
++#ifdef __FreeBSD__
++    /*
++     * When the socket is bound to an address, FreeBSD does not take the scope
++     * of a multicast destination from IPV6_MULTICAST_IF, and the send fails
++     * with EHOSTUNREACH. Fill it in, in a copy as the caller caches the address.
++     */
++    SOCKETADDRESS scoped;
++    if (sa->sa.sa_family == AF_INET6 && sa->sa6.sin6_scope_id == 0 &&
++        (IN6_IS_ADDR_MC_LINKLOCAL(&sa->sa6.sin6_addr) ||
++         IN6_IS_ADDR_MC_NODELOCAL(&sa->sa6.sin6_addr))) {
++        u_int index = 0;
++        socklen_t index_len = sizeof(index);
++        if (getsockopt(fd, IPPROTO_IPV6, IPV6_MULTICAST_IF,
++                       &index, &index_len) == 0 && index != 0) {
++            scoped.sa6 = sa->sa6;
++            scoped.sa6.sin6_scope_id = index;
++            sa = &scoped;
++        }
++    }
++#endif
++
+     n = sendto(fd, buf, len, 0, (struct sockaddr *)sa, sa_len);
+     if (n < 0) {
+         if (errno == EAGAIN || errno == EWOULDBLOCK) {
 diff --git a/src/java.base/unix/native/libnio/ch/NativeThread.c b/src/java.base/unix/native/libnio/ch/NativeThread.c
 index d6d31b2b12b..d0e64a6e7c9 100644
 --- a/src/java.base/unix/native/libnio/ch/NativeThread.c
@@ -3887,7 +3939,7 @@ index d6d31b2b12b..d0e64a6e7c9 100644
  #else
      return JNI_FALSE;
 diff --git a/src/java.base/unix/native/libnio/ch/Net.c b/src/java.base/unix/native/libnio/ch/Net.c
-index 575ccd8f08b..035e389108a 100644
+index 575ccd8f08b..f5f62c2f684 100644
 --- a/src/java.base/unix/native/libnio/ch/Net.c
 +++ b/src/java.base/unix/native/libnio/ch/Net.c
 @@ -70,7 +70,7 @@
@@ -3899,7 +3951,25 @@ index 575ccd8f08b..035e389108a 100644
    #ifndef IP_ADD_SOURCE_MEMBERSHIP
      #define IP_ADD_SOURCE_MEMBERSHIP        70   /* join a source-specific group */
      #define IP_DROP_SOURCE_MEMBERSHIP       71   /* drop a single source */
-@@ -858,8 +858,18 @@ Java_sun_nio_ch_Net_shutdown(JNIEnv *env, jclass cl, jobject fdo, jint jhow)
+@@ -109,10 +109,17 @@ static void initGroupSourceReq(JNIEnv* env, jbyteArray group, jint index,
+     req->gsr_interface = (uint32_t)index;
+ 
+     sin6 = (struct sockaddr_in6 *)&(req->gsr_group);
++#ifdef _ALLBSD_SOURCE
++    /* FreeBSD rejects an address without its length with EINVAL */
++    sin6->sin6_len = sizeof(struct sockaddr_in6);
++#endif
+     sin6->sin6_family = AF_INET6;
+     COPY_INET6_ADDRESS(env, group, (jbyte *)&(sin6->sin6_addr));
+ 
+     sin6 = (struct sockaddr_in6 *)&(req->gsr_source);
++#ifdef _ALLBSD_SOURCE
++    sin6->sin6_len = sizeof(struct sockaddr_in6);
++#endif
+     sin6->sin6_family = AF_INET6;
+     COPY_INET6_ADDRESS(env, source, (jbyte *)&(sin6->sin6_addr));
+ }
+@@ -858,8 +865,18 @@ Java_sun_nio_ch_Net_shutdown(JNIEnv *env, jclass cl, jobject fdo, jint jhow)
  {
      int how = (jhow == sun_nio_ch_Net_SHUT_RD) ? SHUT_RD :
          (jhow == sun_nio_ch_Net_SHUT_WR) ? SHUT_WR : SHUT_RDWR;
@@ -4426,6 +4496,20 @@ index 73778bf6625..227a6e35e53 100644
                  return new UnixTest(tempFile);
              }
          }
+diff --git a/test/jdk/java/nio/channels/Selector/LotsOfChannels.java b/test/jdk/java/nio/channels/Selector/LotsOfChannels.java
+index d19e3154eaf..374c12e61ad 100644
+--- a/test/jdk/java/nio/channels/Selector/LotsOfChannels.java
++++ b/test/jdk/java/nio/channels/Selector/LotsOfChannels.java
+@@ -42,7 +42,8 @@
+ public class LotsOfChannels {
+ 
+     private final static int PIPES_COUNT = 256;
+-    private final static int BUF_SIZE = 8192;
++    // FreeBSD blocks a write of 8192 bytes or more until the pipe is read
++    private final static int BUF_SIZE = 4096;
+     private final static int LOOPS = 10;
+ 
+     public static void main(String[] argv) throws Exception {
 diff --git a/test/jdk/java/nio/channels/spi/SelectorProvider/inheritedChannel/libInheritedChannel.c b/test/jdk/java/nio/channels/spi/SelectorProvider/inheritedChannel/libInheritedChannel.c
 index c6d493a3e92..35c020e401c 100644
 --- a/test/jdk/java/nio/channels/spi/SelectorProvider/inheritedChannel/libInheritedChannel.c

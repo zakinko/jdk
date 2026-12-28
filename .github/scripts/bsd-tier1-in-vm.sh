@@ -243,6 +243,8 @@ FreeBSD|DragonFly)
 esac
 if [ "$os" = OpenBSD ]; then
   sysctl -w kern.maxfiles=32768 || :
+  # netstart rejects multicast unless rc.conf.local has multicast=YES.
+  route -qn delete 224.0.0.0/4 || :
   ulimit -n 4096 || :
 fi
 echo "open files: `ulimit -n`"
