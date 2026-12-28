@@ -3096,10 +3096,24 @@ index 410b23609f6..ebf79a73102 100644
  
      static native int register(int kqfd, int fd, int filter, int flags);
 diff --git a/src/java.base/bsd/classes/sun/nio/ch/KQueueSelectorImpl.java b/src/java.base/bsd/classes/sun/nio/ch/KQueueSelectorImpl.java
-index c6d068686f6..68ba037d774 100644
+index c6d068686f6..a513fc01d26 100644
 --- a/src/java.base/bsd/classes/sun/nio/ch/KQueueSelectorImpl.java
 +++ b/src/java.base/bsd/classes/sun/nio/ch/KQueueSelectorImpl.java
-@@ -246,7 +246,7 @@ private int processEvents(int numEntries, Consumer<SelectionKey> action)
+@@ -190,6 +190,13 @@ private void processUpdateQueue() {
+ 
+                     int newEvents = ski.translateInterestOps();
+                     int registeredEvents = ski.registeredEvents();
++
++                    // DatagramChannelImpl::disconnect has reset socket
++                    if (ski.getAndClearReset() && registeredEvents != 0) {
++                        KQueue.register(kqfd, fd, EVFILT_READ, EV_DELETE);
++                        registeredEvents = 0;
++                    }
++
+                     if (newEvents != registeredEvents) {
+ 
+                         // add or delete interest in read events
+@@ -246,7 +253,7 @@ private int processEvents(int numEntries, Consumer<SelectionKey> action)
                  SelectionKeyImpl ski = fdToKey.get(fd);
                  if (ski != null) {
                      int rOps = 0;
@@ -3108,6 +3122,28 @@ index c6d068686f6..68ba037d774 100644
                      if (filter == EVFILT_READ) {
                          rOps |= Net.POLLIN;
                      } else if (filter == EVFILT_WRITE) {
+diff --git a/src/java.base/bsd/classes/sun/nio/ch/KQueueSelectorProvider.java b/src/java.base/bsd/classes/sun/nio/ch/KQueueSelectorProvider.java
+index af24b6633ea..2e3da78b5dc 100644
+--- a/src/java.base/bsd/classes/sun/nio/ch/KQueueSelectorProvider.java
++++ b/src/java.base/bsd/classes/sun/nio/ch/KQueueSelectorProvider.java
+@@ -26,6 +26,7 @@
+ package sun.nio.ch;
+ 
+ import java.io.IOException;
++import java.nio.channels.Channel;
+ import java.nio.channels.spi.AbstractSelector;
+ 
+ public class KQueueSelectorProvider
+@@ -34,4 +35,9 @@ public class KQueueSelectorProvider
+     public AbstractSelector openSelector() throws IOException {
+         return new KQueueSelectorImpl(this);
+     }
++
++    @Override
++    public Channel inheritedChannel() throws IOException {
++        return InheritedChannel.getChannel();
++    }
+ }
 diff --git a/src/java.base/bsd/classes/sun/nio/fs/BsdFileStore.java b/src/java.base/bsd/classes/sun/nio/fs/BsdFileStore.java
 index 63e3f744848..515d1d68703 100644
 --- a/src/java.base/bsd/classes/sun/nio/fs/BsdFileStore.java
