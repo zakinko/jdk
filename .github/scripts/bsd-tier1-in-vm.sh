@@ -375,6 +375,14 @@ case $suite in
 test/jdk/java/lang/ProcessBuilder/Basic.java) repeat=40 ;;
 *:jdk_*) repeat=1 ;;	# a whole group
 esac
+# jtreg's compile agent went away in the middle of a NetBSD jdk_net with no
+# word of why.  Have the kernel log a process a signal ends, and keep the
+# hs_err files where jtreg does not clean up.
+if [ "$os" = NetBSD ]; then
+  /sbin/sysctl -w kern.logsigexit=1 || :
+  mkdir -p "$PWD/hserr"
+  javaopts="$javaopts -XX:ErrorFile=$PWD/hserr/hs_err_pid%p.log"
+fi
 gmake test-prebuilt $gnu \
   TEST="$suite" \
   BOOT_JDK="$JDK" \
@@ -382,6 +390,17 @@ gmake test-prebuilt $gnu \
   JDK_IMAGE_DIR="$JDK" \
   TEST_IMAGE_DIR="$TESTS" \
   JTREG="JAVA_OPTIONS=-XX:-CreateCoredumpOnCrash$javaopts;VERBOSE=fail,error,time;KEYWORDS=!headful;TIMEOUT_FACTOR=${TIMEOUT_FACTOR:-4};REPEAT_COUNT=$repeat$extra"
+
+if [ "$os" = NetBSD ]; then
+  echo "--- processes a signal ended, and hs_err files ---"
+  /sbin/dmesg | grep -E 'exited on signal|UVM|killed' | tail -40 || :
+  /usr/bin/vmstat -s | grep -iE 'swap|free' || :
+  for e in hserr/*.log; do
+    [ -f "$e" ] || continue
+    echo "--- $e ---"
+    sed -n '1,140p' "$e"
+  done
+fi
 
 # make test-prebuilt prints "TEST FAILURE" and then returns 0: it reports
 # the failure as build/run-test-prebuilt/make-support/exit-with-error.
