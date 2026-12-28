@@ -1,0 +1,51 @@
+name: 'FreeBSD SVE probe'
+on:
+  push:
+    branches: [ freebsd-sve-probe ]
+permissions: {}
+jobs:
+  probe:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: '15.2-RELEASE'
+            dir: 'releases/VM-IMAGES/15.2-RELEASE/aarch64/Latest'
+          - name: '16.0-CURRENT'
+            dir: 'snapshots/VM-IMAGES/16.0-CURRENT/aarch64/Latest'
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends \
+              qemu-system-arm qemu-utils qemu-efi-aarch64 genisoimage
+      - run: |
+          url="https://download.freebsd.org/${{ matrix.dir }}"
+          img=$(curl -fsSL "$url/" | grep -oE \
+              'FreeBSD-[^"<>/]*BASIC-CLOUDINIT-ufs.qcow2.xz' | sort -u | head -1)
+          echo "$img"
+          curl -fsSL "$url/$img" | xz -dc > disk.qcow2
+          qemu-img resize disk.qcow2 +4G
+          ssh-keygen -q -t ed25519 -N '' -f key
+          printf 'instance-id: sve\nlocal-hostname: sve\n' > meta-data
+          printf '#cloud-config\nusers:\n  - name: probe\n    ssh_authorized_keys:\n      - %s\n' \
+              "$(cat key.pub)" > user-data
+          genisoimage -quiet -o seed.iso -V cidata -r -J meta-data user-data
+          qemu-system-aarch64 -M virt -cpu max,sve-max-vq=2 -smp 2 -m 3G \
+              -accel tcg,thread=multi -bios /usr/share/qemu-efi-aarch64/QEMU_EFI.fd \
+              -drive if=virtio,file=disk.qcow2 -drive if=virtio,format=raw,file=seed.iso \
+              -nic user,model=virtio,hostfwd=tcp:127.0.0.1:2222-:22 \
+              -display none -serial file:console.log -daemonize
+      - run: |
+          o="-i key -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -o LogLevel=ERROR"
+          for i in $(seq 90); do
+            ssh $o probe@127.0.0.1 true && break
+            sleep 10
+          done
+          ssh $o probe@127.0.0.1 'cat > svelost.c' < svelost.c
+          ssh $o probe@127.0.0.1 'uname -a; cc -O2 -Wall -Wextra -o svelost svelost.c && time ./svelost'
+      - if: always()
+        run: tail -c 6000 console.log
