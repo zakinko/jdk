@@ -109,10 +109,17 @@ static void initGroupSourceReq(JNIEnv* env, jbyteArray group, jint index,
     req->gsr_interface = (uint32_t)index;
 
     sin6 = (struct sockaddr_in6 *)&(req->gsr_group);
+#ifdef _ALLBSD_SOURCE
+    /* FreeBSD rejects an address without its length with EINVAL */
+    sin6->sin6_len = sizeof(struct sockaddr_in6);
+#endif
     sin6->sin6_family = AF_INET6;
     COPY_INET6_ADDRESS(env, group, (jbyte *)&(sin6->sin6_addr));
 
     sin6 = (struct sockaddr_in6 *)&(req->gsr_source);
+#ifdef _ALLBSD_SOURCE
+    sin6->sin6_len = sizeof(struct sockaddr_in6);
+#endif
     sin6->sin6_family = AF_INET6;
     COPY_INET6_ADDRESS(env, source, (jbyte *)&(sin6->sin6_addr));
 }
